@@ -138,11 +138,14 @@ def build_word_report(results_dir: Path, output_path: Path) -> Path:
         doc.add_paragraph(bullet, style="List Bullet")
 
     doc.add_heading("4. Experimental Results", level=1)
-    doc.add_heading("4.1 Preliminary Pilot (User-Reported, Not Final Benchmark)", level=2)
+    doc.add_heading("4.1 Preliminary Pilot (Verified training_log.csv, Not Held-Out Benchmark)", level=2)
     doc.add_paragraph(
-        "User-reported pilot_2048 run (2,048 FlyingChairs train pairs, 128 val pairs, 3 epochs, T4): "
-        "Hybrid AEPE = 3.5487 px vs. DIS = 4.1512 px; Fl-all = 15.04% vs. 17.31%. "
-        "This pilot overlaps indices 0..127 used for model selection and is NOT substituted for held-out results."
+        "Hybrid pilot_2048 (2,253,795 params, DIS=MEDIUM, base_channels=32, depth=4, fb=True, gate=True, "
+        "sha256=70f403029f133747e329b4d38ad2971a08d1c747f587180bb996e511fde87577) trained 3 epochs on "
+        "2,048 FlyingChairs train / 128 val pairs (indices 0..127, Colab T4, peak VRAM 5864.2 MiB): "
+        "AEPE progressed 3.7037 -> 3.6019 -> 3.5487 px vs. DIS = 4.1512 px (delta = -0.6025 px); "
+        "Fl-all improved 17.31% -> 15.04%; Acc<1px = 73.85%. "
+        "Because indices 0..127 were used for model selection, this pilot is NOT substituted for held-out results."
     )
 
     tables_dir = results_dir / "tables"
@@ -166,10 +169,14 @@ def build_word_report(results_dir: Path, output_path: Path) -> Path:
     )
     _embed_csv_table_if_present(
         doc,
-        "4.5 KITTI Flow 2015 — Aligned Multi-Family (n=25, CPU, commit 8589e20)",
+        "4.5 KITTI Flow 2015 — Aligned 8-Method Comparison (n=25, CPU, SHA-256 verified)",
         tables_dir / "kitti_2015_summary.csv",
-        "Verified real run on Windows 11 8-core CPU (torch 2.13.0+cpu, cv2 5.0.0, seed 42, n_warmup=5). "
-        "RAFT C_T_V2 is zero-shot on KITTI. Hybrid pilot_2048 & PWC-Net pending external weights; GPU timing pending Colab T4.",
+        "Verified merged run on Windows 11 8-core CPU (torch 2.13.0+cpu, cv2 5.0.0, seed 42, n_warmup=5; "
+        "sample_ids_sha256=016ce789988771ead625df899bfaec029afdb62e5bb9128e5ad71d094c1bf449). "
+        "Both hybrid_pilot_2048 and RAFT C_T_V2 are zero-shot on KITTI. Key finding: hybrid_pilot_2048 "
+        "beats Farnebäck by -6.07 to -7.36 px (p=5.96e-08) and ties dis_fast (p=0.916), but regresses "
+        "+1.422 px vs. dis_medium (p=1.192e-07) under zero-shot transfer to large-motion driving scenes. "
+        "PWC-Net and T4 GPU profiling remain pending.",
     )
     _embed_csv_table_if_present(
         doc,

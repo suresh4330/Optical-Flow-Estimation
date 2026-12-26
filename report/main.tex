@@ -114,12 +114,19 @@ We also log regime breakdowns (non-occluded/occluded, speed bands \texttt{s0--10
 Every run writes an upfront \texttt{run\_manifest.json} capturing Git commit hash, hardware fingerprint, library versions, dataset split digests, and checkpoint SHA-256 checksums. Large downloads use a hardened HTTP Range resumable downloader (30 retries, capped exponential backoff, partial-file protection, and CRC \texttt{testzip()} verification before extraction). Pretrained weights are never silently replaced with random initialization; missing external checkpoints produce explicit \texttt{completed\_with\_skips} disclosures.
 
 \section{Experimental Results}
-\subsection{Preliminary Pilot Run (User-Reported, Not Final Benchmark)}
-A short pilot training run of Hybrid DIS+CNN (\texttt{pilot\_2048}: 2,048 FlyingChairs train pairs, 128 val pairs, 3 epochs, Colab T4) was previously completed by the user and reported:
+\subsection{Preliminary Pilot Run (Verified from \texttt{training\_log.csv}, Not Held-Out Benchmark)}
+The Hybrid DIS+CNN pilot checkpoint (\texttt{pilot\_2048/best.pt}, SHA-256 \texttt{70f403029f133747e329b4d38ad2971a08d1c747f587180bb996e511fde87577}, \texttt{2,253,795} params, \texttt{DIS=MEDIUM}, \texttt{base\_channels=32}, \texttt{depth=4}, \texttt{fb=True}, \texttt{gate=True}) trained for 3 epochs on 2,048 FlyingChairs train pairs (128 val pairs, indices \texttt{0..127}, Colab T4, peak VRAM \texttt{5864.2}\,MiB):
 \begin{itemize}[leftmargin=1.5em]
-  \item \textbf{Hybrid \texttt{pilot\_2048}:} AEPE = \texttt{3.5487}\,px, Fl-all = \texttt{15.04\%} (on pilot val indices \texttt{0..127}).
-  \item \textbf{DIS Baseline:} AEPE = \texttt{4.1512}\,px, Fl-all = \texttt{17.31\%}.
+  \item \textbf{Epoch 1 $\rightarrow$ 3 progression:} AEPE \texttt{3.7037 $\rightarrow$ 3.6019 $\rightarrow$ 3.5487}\,px vs.\ DIS baseline \texttt{4.1512}\,px ($\Delta = -0.6025$\,px); Fl-all \texttt{16.45\% $\rightarrow$ 15.90\% $\rightarrow$ 15.04\%} vs.\ \texttt{17.31\%}; Acc$<$1px \texttt{73.85\%}, Acc$<$3px \texttt{84.95\%}, Acc$<$5px \texttt{88.62\%}.
 \end{itemize}
+\IfFileExists{../results/figures/hybrid_training_curves.png}{%
+  \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.9\linewidth]{../results/figures/hybrid_training_curves.png}
+    \caption{Verified \texttt{pilot\_2048} training loss and validation AEPE progression vs.\ DIS \texttt{MEDIUM} baseline on FlyingChairs.}
+    \label{fig:pilot_curves}
+  \end{figure}
+}{}
 \textit{Disclosure:} Because indices \texttt{0..127} were used for checkpoint selection, this pilot result is \textbf{not} an independent final benchmark and is never substituted for the held-out evaluations below.
 
 \subsection{FlyingChairs Held-Out Validation (\texttt{val512}, Indices \texttt{128..639})}
@@ -143,11 +150,14 @@ A short pilot training run of Hybrid DIS+CNN (\texttt{pilot\_2048}: 2,048 Flying
   \noindent\textbf{Status (Final):} \texttt{PENDING} — awaiting verified Colab T4 export bundle.%
 }
 
-\subsection{KITTI Flow 2015 (Verified Real CPU Results; Hybrid \& GPU Pending)}
-Real benchmark runs were executed on official KITTI Flow 2015 (\texttt{Windows 11}, 8 logical CPU cores, \texttt{7.82\,GB} RAM, \texttt{torch 2.13.0+cpu}, \texttt{cv2 5.0.0}, commit \texttt{8589e20}, seed \texttt{42}, native \texttt{375$\times$1242} resolution, \texttt{n\_warmup=5}). \texttt{RAFT C\_T\_V2} weights are strictly \textbf{zero-shot} on KITTI.
+\subsection{KITTI Flow 2015 (Verified Real CPU Results — All 4 Required Families)}
+Real benchmark runs were executed on official KITTI Flow 2015 (\texttt{Windows 11}, 8 logical CPU cores, \texttt{7.82\,GB} RAM, \texttt{torch 2.13.0+cpu}, \texttt{cv2 5.0.0}, seed \texttt{42}, native \texttt{375$\times$1242} resolution, \texttt{n\_warmup=5}). Both \texttt{hybrid\_pilot\_2048} and \texttt{RAFT C\_T\_V2} weights are strictly \textbf{zero-shot} on KITTI. Ordered sample-ID alignment across all 8 variants is SHA-256 verified (\texttt{016ce789...bf449}).
 
 \paragraph{Aligned Multi-Family Comparison ($n=25$, samples \texttt{000000}--\texttt{000024}).}
-On identical frame pairs, \texttt{raft\_large\_zs} (\texttt{5.26M} params) achieves AEPE \texttt{2.421$\pm$2.352}\,px (AAE \texttt{3.28$^\circ$}, Fl-all \texttt{8.98\%}, Acc$<$3px \texttt{90.1\%}, \texttt{0.05}\,E2E FPS on CPU), outperforming \texttt{raft\_small\_zs} (\texttt{0.99M} params, AEPE \texttt{3.265$\pm$3.687}\,px, Fl-all \texttt{14.24\%}, Wilcoxon $p=3.195\times10^{-5}$) and \texttt{dis\_medium} (AEPE \texttt{7.124$\pm$10.111}\,px, Fl-all \texttt{20.20\%}, \texttt{14.83}\,E2E FPS on CPU, Wilcoxon $p=5.96\times10^{-8}$, mean $\Delta=-4.7038$\,px, 95\% CI $[-8.2739,-2.0676]$).
+On identical frame pairs, \texttt{raft\_large\_zs} (\texttt{5.26M} params) achieves AEPE \texttt{2.421$\pm$2.352}\,px (AAE \texttt{3.28$^\circ$}, Fl-all \texttt{8.98\%}, Acc$<$3px \texttt{90.1\%}, \texttt{0.05}\,E2E FPS on CPU), outperforming \texttt{raft\_small\_zs} (\texttt{0.99M}, \texttt{3.265$\pm$3.687}\,px, $p=3.195\times10^{-5}$), \texttt{dis\_medium} (\texttt{7.124$\pm$10.111}\,px, \texttt{14.83}\,FPS, $p=5.96\times10^{-8}$), and \texttt{hybrid\_pilot\_2048} (\texttt{2.25M}, \texttt{8.546$\pm$11.240}\,px, Fl-all \texttt{21.75\%}, \texttt{0.26}\,E2E FPS).
+
+\paragraph{Zero-Shot Domain-Shift Diagnosis.}
+\texttt{hybrid\_pilot\_2048} outperforms \texttt{farneback\_default} (\texttt{$-7.3566$}\,px, $p=5.96\times10^{-8}$) and \texttt{farneback\_tuned} (\texttt{$-6.0664$}\,px, $p=5.96\times10^{-8}$) and ties \texttt{dis\_fast} ($+0.2694$\,px, $p=0.9158$), but \textbf{regresses $+1.4220$\,px vs.\ its own \texttt{dis\_medium} baseline} (95\% CI $[+0.8244,+2.1127]$, $p=1.192\times10^{-7}$). Failure-case analysis reveals that only sample \texttt{000014} improved ($-0.0638$\,px), while large-motion driving scenes (\texttt{000001}: $+5.925$\,px, \texttt{000006}: $+5.380$\,px, \texttt{000021}: $+5.213$\,px) lie far outside the 3-epoch, 2,048-pair synthetic FlyingChairs pilot distribution.
 
 \IfFileExists{../results/tables/kitti_2015_summary.tex}{%
   \input{../results/tables/kitti_2015_summary.tex}%
@@ -168,21 +178,30 @@ Across all 200 KITTI 2015 pairs on CPU, \texttt{dis\_medium} reduces AEPE by \te
   \begin{figure}[h]
     \centering
     \includegraphics[width=0.82\linewidth]{../results/figures/kitti_2015_pareto.png}
-    \caption{Verified accuracy vs.\ throughput Pareto curve on KITTI 2015 ($n=25$ aligned pairs, CPU).}
+    \caption{Verified accuracy vs.\ throughput Pareto curve on KITTI 2015 ($n=25$ aligned pairs, 8 variants, CPU).}
     \label{fig:kitti_pareto}
   \end{figure}
 }{}
 
-\IfFileExists{../results/figures/qualitative/kitti_median_000017.png}{%
+\IfFileExists{../results/figures/qualitative/kitti_worst_regression_000001.png}{%
   \begin{figure}[h]
     \centering
-    \includegraphics[width=\linewidth]{../results/figures/qualitative/kitti_median_000017.png}
-    \caption{Qualitative flow predictions and EPE maps on KITTI 2015 median sample \texttt{000017} (shared colorwheel and EPE scale).}
-    \label{fig:kitti_qual_median}
+    \includegraphics[width=\linewidth]{../results/figures/qualitative/kitti_worst_regression_000001.png}
+    \caption{Qualitative comparison on worst Hybrid regression (\texttt{000001}): large-motion driving shift causes \texttt{hybrid\_pilot\_2048} to regress $+5.925$\,px vs.\ \texttt{dis\_medium}, whereas \texttt{raft\_large\_zs} generalizes cleanly.}
+    \label{fig:kitti_qual_worst_reg}
   \end{figure}
 }{}
 
-\noindent\textit{Pending:} Evaluating \texttt{Hybrid pilot\_2048} (checkpoint on Google Drive) and optional \texttt{PWC-Net} on these same KITTI pairs, plus T4 GPU latency/VRAM profiling.
+\IfFileExists{../results/figures/qualitative/kitti_delta_hybrid_worst_regression_000001.png}{%
+  \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.92\linewidth]{../results/figures/qualitative/kitti_delta_hybrid_worst_regression_000001.png}
+    \caption{Diverging $\Delta\mathrm{EPE} = \mathrm{EPE}_{\mathrm{Hybrid}} - \mathrm{EPE}_{\mathrm{DIS}}$ map on sample \texttt{000001} (blue = improvement, red = regression).}
+    \label{fig:kitti_delta_000001}
+  \end{figure}
+}{}
+
+\noindent\textit{Pending:} Full 40-epoch FlyingChairs training + \texttt{v0}--\texttt{v6} ablations, FlyingChairs \texttt{val512} held-out, MPI-Sintel Clean/Final, optional \texttt{PWC-Net} weights, and T4 GPU latency/VRAM profiling.
 
 \subsection{Full Hybrid Training \& Ablation Study (\texttt{v0}--\texttt{v6})}
 \noindent\textbf{Status:} \texttt{PENDING} — full 40-epoch FlyingChairs training (\texttt{22,232}/\texttt{640}) and \texttt{v0}--\texttt{v6} ablations have not yet been executed on Colab T4.

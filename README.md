@@ -139,17 +139,16 @@ Manual / granular suite commands:
 
 | Dataset | Split / Domain | Status |
 | :--- | :--- | :--- |
-| **KITTI Flow 2015 (Classical + Zero-Shot RAFT)** | Aligned `n=25` pairs (`000000..000024`), CPU (`8589e20`) | **Verified** — see [results/tables/kitti_2015_summary.md](results/tables/kitti_2015_summary.md) & tables below |
-| **KITTI Flow 2015 (Classical Full Set)** | Full official `n=200` pairs, CPU (`8589e20`) | **Verified** — see [results/tables/kitti_2015_classical_n200_summary.md](results/tables/kitti_2015_classical_n200_summary.md) |
-| FlyingChairs Pilot (`pilot_2048`) | 2,048 train / 128 val, 3 epochs (T4) | User-reported pilot complete (AEPE `3.5487` vs. DIS `4.1512`; Fl-all `15.04%` vs. `17.31%`); **not a final benchmark** |
-| Hybrid `pilot_2048` on KITTI/Sintel/val512 | Cross-dataset & held-out `val512` | `PENDING (requires pilot_2048/best.pt from Google Drive or Colab T4)` |
+| **KITTI Flow 2015 (All 4 Required Families — 8 Variants)** | Aligned `n=25` pairs (`000000..000024`), CPU (`sample_ids_sha256`: `016ce789…bf449`) | **Verified** — Farnebäck, DIS, `Hybrid pilot_2048`, & RAFT `C_T_V2` ([results/tables/kitti_2015_summary.md](results/tables/kitti_2015_summary.md)) |
+| **KITTI Flow 2015 (Classical Full Set)** | Full official `n=200` pairs, CPU (`8589e20`) | **Verified** — ([results/tables/kitti_2015_classical_n200_summary.md](results/tables/kitti_2015_classical_n200_summary.md)) |
+| **FlyingChairs Pilot (`pilot_2048`)** | 2,048 train / 128 val (`0..127`), 3 epochs (T4) | **Verified from `training_log.csv`** (AEPE `3.5487` vs. DIS `4.1512`; Fl-all `15.04%` vs. `17.31%`); **not a held-out benchmark** |
 | FlyingChairs Held-Out (`512` pairs) | Official val indices `128..639` (excludes pilot 128) | `PENDING (run Notebook 02 in Colab T4)` |
 | MPI-Sintel Clean & Final | Full training set (`zero-shot` vs. *in-domain* tagged) | `PENDING (dataset unconfirmed / Colab T4 pending)` |
 | PWC-Net & Hybrid Full Training / Ablations (`v0`–`v6`) | External weights / `22,232` / `640` | `PENDING` |
 
-### Verified Real Benchmark Results — KITTI Flow 2015 (CPU, commit `8589e20`, seed `42`)
+### Verified Real Benchmark Results — KITTI Flow 2015 (CPU, seed `42`)
 
-> **Hardware:** Windows 11, AMD64 8 logical cores, 7.82 GB RAM, `torch 2.13.0+cpu`, `torchvision 0.28.0+cpu`, `cv2 5.0.0`, native resolution `375 × 1242`, `n_warmup = 5`, deterministic. `RAFT C_T_V2` weights are strictly **zero-shot** on KITTI. `Hybrid pilot_2048` and `PWC-Net` are pending external weights (not yet run here).
+> **Hardware & Provenance:** Windows 11, AMD64 8 logical cores, 7.82 GB RAM, `torch 2.13.0+cpu`, `torchvision 0.28.0+cpu`, `cv2 5.0.0`, native resolution `375 × 1242`, `n_warmup = 5`, deterministic. Merged from identical-ID runs (`sample_ids_sha256 = 016ce789988771ead625df899bfaec029afdb62e5bb9128e5ad71d094c1bf449`). `hybrid_pilot_2048` checkpoint SHA-256: `70f403029f133747e329b4d38ad2971a08d1c747f587180bb996e511fde87577` (`2,253,795` params, `DIS=MEDIUM`, `base_ch=32`, `depth=4`, `fb=True`, `gate=True`, `iters=1`). Both `hybrid_pilot_2048` and `RAFT C_T_V2` are strictly **zero-shot** on KITTI. `PWC-Net` remains skipped (`allow_download: false`).
 
 #### A. Aligned Multi-Family Comparison (`n = 25` pairs, `000000..000024`)
 
@@ -160,10 +159,13 @@ Manual / granular suite commands:
 | `dis_ultrafast` | classical | cpu | N/A | 0 | `8.695 ± 10.850` | `10.75 ± 7.78` | `28.51 ± 17.88` | `49.6 ± 22.0` | `71.2 ± 18.1` | `77.2 ± 16.7` | `92.63` | `85.72` |
 | `dis_fast` | classical | cpu | N/A | 0 | `8.277 ± 10.799` | `9.68 ± 8.39` | `26.24 ± 16.96` | `55.4 ± 20.9` | `73.5 ± 17.1` | `78.6 ± 16.0` | `54.64` | `51.47` |
 | `dis_medium` | classical | cpu | N/A | 0 | `7.124 ± 10.111` | `7.24 ± 6.51` | `20.20 ± 15.41` | `69.4 ± 18.1` | `79.5 ± 15.6` | `82.8 ± 14.8` | `14.95` | `14.83` |
+| `hybrid_pilot_2048` | hybrid | cpu | zero-shot | `2.25M` | `8.546 ± 11.240` | `8.50 ± 8.00` | `21.75 ± 16.01` | `68.1 ± 18.2` | `78.0 ± 16.2` | `81.2 ± 15.5` | `0.26` | `0.26` |
 | `raft_small_zs` | deep | cpu | zero-shot | `0.99M` | `3.265 ± 3.687` | `4.19 ± 1.89` | `14.24 ± 12.55` | `66.5 ± 19.4` | `84.9 ± 13.6` | `89.1 ± 11.4` | `0.25` | `0.24` |
 | `raft_large_zs` | deep | cpu | zero-shot | `5.26M` | `2.421 ± 2.352` | `3.28 ± 1.58` | `8.98 ± 8.33` | `78.0 ± 16.3` | `90.1 ± 9.7` | `92.7 ± 7.6` | `0.05` | `0.05` |
 
-*Paired Wilcoxon signed-rank tests (`n = 25`, 5,000 bootstrap resamples):* `raft_large_zs − dis_medium`: `−4.7038 px` (`95% CI [-8.2739, -2.0676]`, `p = 5.96e-08`); `raft_large_zs − raft_small_zs`: `−0.8446 px` (`p = 3.195e-05`); `dis_medium − farneback_tuned`: `−7.4884 px` (`p = 5.96e-08`).
+*Paired Wilcoxon signed-rank tests (`n = 25`, 5,000 bootstrap resamples):* `hybrid_pilot_2048 − dis_medium`: `+1.4220 px` (`95% CI [+0.8244, +2.1127]`, `p = 1.192e-07`); `hybrid_pilot_2048 − dis_fast`: `+0.2694 px` (`p = 0.9158`); `hybrid_pilot_2048 − farneback_default`: `−7.3566 px` (`p = 5.96e-08`); `hybrid_pilot_2048 − farneback_tuned`: `−6.0664 px` (`p = 5.96e-08`); `raft_large_zs − hybrid_pilot_2048`: `−6.1258 px` (`p = 5.96e-08`); `raft_small_zs − hybrid_pilot_2048`: `−5.2812 px` (`p = 5.96e-08`); `raft_large_zs − dis_medium`: `−4.7038 px` (`p = 5.96e-08`); `raft_large_zs − raft_small_zs`: `−0.8446 px` (`p = 3.195e-05`).
+
+*Domain-Shift Finding:* While `hybrid_pilot_2048` improves monotonically over `DIS MEDIUM` on its in-domain **FlyingChairs** pilot val split (`4.1512 → 3.5487 px`, `Fl-all 17.31% → 15.04%` in `results/tables/pilot_2048_training_log.csv`), it **regresses `+1.4220 px` vs. `dis_medium`** in zero-shot transfer to large-motion KITTI driving scenes (improving only on `000014`: `−0.0638 px`; worst regressions: `000001` `+5.925 px`, `000006` `+5.380 px`, `000021` `+5.213 px`). Training on the full `22,232`-pair FlyingChairs split (+ FlyingThings3D) and `v0`–`v6` ablations remain key next steps.
 
 #### B. Full Official Classical Benchmark (`n = 200` pairs, CPU)
 
