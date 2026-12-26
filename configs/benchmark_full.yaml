@@ -46,6 +46,10 @@ methods:
   - label: pwc_net
     config: configs/methods/pwc_net.yaml
     device: auto
+    overrides:
+      # Never randomly initialized or silently downloaded; skipped explicitly unless verified checkpoint exists.
+      allow_download: false
+      allow_random_init: false
   - label: raft_small_zs
     config: configs/methods/raft.yaml
     variant: raft_small_zero_shot

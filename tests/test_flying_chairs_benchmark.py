@@ -184,3 +184,52 @@ def test_runner_honest_status_alignment_and_skipped_table(tmp_path: Path) -> Non
     summary_none = json.loads((out_none / "summary_metrics.json").read_text(encoding="utf-8"))
     assert summary_none["status"] == "incomplete_no_results"
     assert pd.read_csv(out_dir / "per_pair_metrics.csv")["sample_id"].nunique() == 2
+
+
+def test_global_allow_download_respects_explicit_method_opt_out(
+    tmp_path: Path, monkeypatch
+) -> None:
+    root = Path(__file__).resolve().parents[1]
+    data_root = tmp_path / "datasets"
+    fc_data = data_root / "FlyingChairs_release" / "data"
+    split_file = data_root / "FlyingChairs_release" / "FlyingChairs_train_val.txt"
+    img = np.zeros((32, 48, 3), dtype=np.uint8)
+    flow = np.ones((32, 48, 2), dtype=np.float32)
+    save_image_rgb(fc_data / "00001_img1.ppm", img)
+    save_image_rgb(fc_data / "00001_img2.ppm", img)
+    write_flo(fc_data / "00001_flow.flo", flow)
+    split_file.write_text("2\n", encoding="utf-8")
+
+    dl_called = {"count": 0}
+
+    def _forbid_download(*args, **kwargs):
+        dl_called["count"] += 1
+        raise AssertionError("Unexpected download attempt when allow_download: false is set in YAML!")
+
+    monkeypatch.setattr("flowbench.methods.deep.weights.download_with_resume", _forbid_download)
+    paths = resolve_paths(
+        tmp_path,
+        data_root=data_root,
+        weights_root=tmp_path / "empty_weights",
+        cache_root=tmp_path / "cache",
+        results_root=tmp_path / "results",
+        warn_onedrive=False,
+    )
+    out_dir = run_benchmark_suite(
+        root / "configs" / "benchmark_flying_chairs_val128_diagnostic.yaml",
+        root / "configs" / "datasets.yaml",
+        paths,
+        project_root=root,
+        run_id="opt_out_test",
+        only_methods=["pwc_net"],
+        global_param_overrides={"allow_download": True},
+    )
+    assert dl_called["count"] == 0
+    summary = json.loads((out_dir / "summary_metrics.json").read_text(encoding="utf-8"))
+    assert summary["status"] == "incomplete_no_results"
+    assert summary["skipped"][0]["method"] == "pwc_net"
+
+    full_cfg = load_yaml(root / "configs" / "benchmark_full.yaml")
+    pwc_full = {m["label"]: m for m in full_cfg["methods"]}["pwc_net"]
+    assert pwc_full["overrides"]["allow_download"] is False
+    assert pwc_full["overrides"]["allow_random_init"] is False

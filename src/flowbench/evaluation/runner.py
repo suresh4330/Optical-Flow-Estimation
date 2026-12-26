@@ -289,9 +289,11 @@ def run_benchmark_suite(
             label = str(m_entry["label"])
             if only_methods and label not in only_methods:
                 continue
+            # Precedence (lowest -> highest): global defaults < per-method YAML overrides < explicit runtime method_overrides.
+            # This ensures CLI `--allow-download` enables RAFT caching without overriding explicit `allow_download: false` (e.g. PWC-Net).
             combined_overrides = deep_merge(
-                dict(m_entry.get("overrides") or {}),
                 dict(global_param_overrides or {}),
+                dict(m_entry.get("overrides") or {}),
             )
             if method_overrides:
                 if label in method_overrides:

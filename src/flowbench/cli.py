@@ -379,7 +379,11 @@ def run_benchmark_cli() -> None:
     parser.add_argument("--max-samples", type=int, default=None)
     parser.add_argument("--hybrid-checkpoint", type=Path, default=None, help="Override Hybrid DIS+CNN checkpoint path.")
     parser.add_argument("--pwc-weights", type=Path, default=None, help="Override PWC-Net weights path.")
-    parser.add_argument("--allow-download", action="store_true", help="Allow opt-in download of RAFT/PWC-Net weights.")
+    parser.add_argument(
+        "--allow-download",
+        action="store_true",
+        help="Allow opt-in download for methods that do not explicitly set allow_download: false in YAML (e.g., RAFT).",
+    )
     parser.add_argument("--strict", action="store_true", help="Fail instead of skipping missing weights/datasets.")
     args = parser.parse_args()
     configure_logging("INFO")
