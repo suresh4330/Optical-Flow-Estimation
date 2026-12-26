@@ -22,6 +22,76 @@ from flowbench.reproducibility import compute_sha256
 logger = logging.getLogger(__name__)
 
 
+def audit_hybrid_checkpoint(
+    checkpoint_path: str | Path,
+    *,
+    weights_root: Path | None = None,
+) -> dict[str, Any]:
+    """Read-only verification of a Hybrid DIS+CNN checkpoint (never modifies/overwrites)."""
+    candidate = Path(checkpoint_path)
+    if not candidate.is_absolute():
+        if weights_root is None:
+            raise CheckpointMismatchError(
+                "weights_root required to resolve relative Hybrid DIS+CNN checkpoint."
+            )
+        candidate = weights_root / candidate
+    if not candidate.is_file():
+        raise CheckpointMismatchError(
+            f"Hybrid DIS+CNN checkpoint not found: '{candidate}'. "
+            "Verify Google Drive is mounted and the checkpoint exists."
+        )
+    size_bytes = int(candidate.stat().st_size)
+    if size_bytes == 0:
+        raise CheckpointMismatchError(f"Hybrid DIS+CNN checkpoint is empty (0 bytes): '{candidate}'.")
+
+    ckpt_sha = compute_sha256(candidate)
+    try:
+        payload = torch.load(candidate, map_location="cpu", weights_only=False)
+    except Exception as exc:
+        raise CheckpointMismatchError(
+            f"Failed to read Hybrid DIS+CNN checkpoint '{candidate}': {exc}. "
+            "Do not overwrite the file; verify it synced completely in Google Drive."
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise CheckpointMismatchError(
+            f"Unexpected checkpoint payload type ({type(payload).__name__}) at '{candidate}'."
+        )
+    state_dict = payload.get("model_state_dict", payload)
+    if not isinstance(state_dict, dict) or not state_dict:
+        raise CheckpointMismatchError(f"Checkpoint '{candidate}' contains no valid model state_dict.")
+
+    raw_cfg = payload.get("config") if isinstance(payload.get("config"), dict) else {}
+    model_cfg = raw_cfg.get("model") if isinstance(raw_cfg.get("model"), dict) else {}
+    refiner_cfg = HybridRefinerConfig.from_dict(model_cfg)
+    dis_preset = str(model_cfg.get("dis_preset", "MEDIUM")).upper()
+
+    model = HybridDISRefiner(refiner_cfg)
+    try:
+        model.load_state_dict(state_dict, strict=True)
+    except Exception as exc:
+        raise CheckpointMismatchError(
+            f"Strict state_dict load failed for Hybrid checkpoint '{candidate}': {exc}"
+        ) from exc
+    total_p, train_p = count_parameters(model)
+
+    return {
+        "exists": True,
+        "path": str(candidate),
+        "size_bytes": size_bytes,
+        "size_mb": round(size_bytes / 1e6, 2),
+        "sha256": ckpt_sha,
+        "epoch": payload.get("epoch"),
+        "best_val_aepe": payload.get("best_val_aepe"),
+        "experiment_name": raw_cfg.get("experiment_name"),
+        "dis_preset": dis_preset,
+        "model_config": model_cfg,
+        "total_params": total_p,
+        "trainable_params": train_p,
+        "strict_load_ok": True,
+    }
+
+
 class HybridDISCNNEstimator(BaseFlowEstimator):
     """Unified Hybrid DIS + CNN estimator that transparently profiles DIS + CNN overhead."""
 
@@ -70,6 +140,9 @@ class HybridDISCNNEstimator(BaseFlowEstimator):
 
         ckpt_path_str: str | None = None
         ckpt_sha: str | None = None
+        ckpt_epoch: Any = None
+        ckpt_best_val: Any = None
+        ckpt_exp_name: Any = None
         state_dict: dict[str, Any] | None = None
 
         if self.checkpoint_filename:
@@ -87,24 +160,33 @@ class HybridDISCNNEstimator(BaseFlowEstimator):
                 raise CheckpointMismatchError(
                     f"SHA-256 mismatch for '{candidate}': expected {self.checkpoint_sha256}, got {ckpt_sha}."
                 )
-            payload = torch.load(candidate, map_location="cpu", weights_only=False)
+            try:
+                payload = torch.load(candidate, map_location="cpu", weights_only=False)
+            except Exception as exc:
+                raise CheckpointMismatchError(
+                    f"Failed to load Hybrid DIS+CNN checkpoint '{candidate}': {exc}"
+                ) from exc
             if isinstance(payload, dict):
-                if self.use_checkpoint_config and isinstance(payload.get("config"), dict):
-                    ckpt_model_cfg = payload["config"].get("model")
-                    if isinstance(ckpt_model_cfg, dict):
-                        self.refiner_cfg = HybridRefinerConfig.from_dict(ckpt_model_cfg)
-                        if "dis_preset" in ckpt_model_cfg:
-                            self.dis_preset = str(ckpt_model_cfg["dis_preset"]).upper()
-                            self._dis = DISEstimator(params={"preset": self.dis_preset})
-                        logger.info(
-                            "Synced HybridDISRefiner architecture from checkpoint config (DIS=%s, base_ch=%d, depth=%d, fb=%s, gate=%s, iters=%d).",
-                            self.dis_preset,
-                            self.refiner_cfg.base_channels,
-                            self.refiner_cfg.depth,
-                            self.refiner_cfg.use_fb_consistency,
-                            self.refiner_cfg.use_confidence_gate,
-                            self.refiner_cfg.num_iterations,
-                        )
+                ckpt_epoch = payload.get("epoch")
+                ckpt_best_val = payload.get("best_val_aepe")
+                if isinstance(payload.get("config"), dict):
+                    ckpt_exp_name = payload["config"].get("experiment_name")
+                    if self.use_checkpoint_config:
+                        ckpt_model_cfg = payload["config"].get("model")
+                        if isinstance(ckpt_model_cfg, dict):
+                            self.refiner_cfg = HybridRefinerConfig.from_dict(ckpt_model_cfg)
+                            if "dis_preset" in ckpt_model_cfg:
+                                self.dis_preset = str(ckpt_model_cfg["dis_preset"]).upper()
+                                self._dis = DISEstimator(params={"preset": self.dis_preset})
+                            logger.info(
+                                "Synced HybridDISRefiner architecture from checkpoint config (DIS=%s, base_ch=%d, depth=%d, fb=%s, gate=%s, iters=%d).",
+                                self.dis_preset,
+                                self.refiner_cfg.base_channels,
+                                self.refiner_cfg.depth,
+                                self.refiner_cfg.use_fb_consistency,
+                                self.refiner_cfg.use_confidence_gate,
+                                self.refiner_cfg.num_iterations,
+                            )
                 state_dict = payload.get("model_state_dict", payload)
             else:
                 state_dict = payload
@@ -127,6 +209,17 @@ class HybridDISCNNEstimator(BaseFlowEstimator):
         model.eval().to(self.device)
         self._model = model
         total_p, train_p = count_parameters(model)
+        notes = (
+            f"DIS={self.dis_preset}, base_ch={self.refiner_cfg.base_channels}, "
+            f"depth={self.refiner_cfg.depth}, fb={self.refiner_cfg.use_fb_consistency}, "
+            f"gate={self.refiner_cfg.use_confidence_gate}, iters={self.refiner_cfg.num_iterations}"
+        )
+        if ckpt_exp_name is not None:
+            notes += f", ckpt_exp={ckpt_exp_name}"
+        if ckpt_epoch is not None:
+            notes += f", ckpt_epoch={ckpt_epoch}"
+        if ckpt_best_val is not None:
+            notes += f", ckpt_best_val_aepe={ckpt_best_val}"
         self.metadata = EstimatorMetadata(
             **{
                 **self.metadata.__dict__,
@@ -135,11 +228,7 @@ class HybridDISCNNEstimator(BaseFlowEstimator):
                 "padding_multiple": self.refiner_cfg.padding_multiple,
                 "checkpoint_path": ckpt_path_str,
                 "checkpoint_sha256": ckpt_sha,
-                "notes": (
-                    f"DIS={self.dis_preset}, base_ch={self.refiner_cfg.base_channels}, "
-                    f"depth={self.refiner_cfg.depth}, fb={self.refiner_cfg.use_fb_consistency}, "
-                    f"gate={self.refiner_cfg.use_confidence_gate}, iters={self.refiner_cfg.num_iterations}"
-                ),
+                "notes": notes,
             }
         )
 

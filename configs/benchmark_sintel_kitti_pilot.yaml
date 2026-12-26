@@ -1,0 +1,84 @@
+experiment_name: sintel_kitti_pilot_2048
+seed: 42
+deterministic: true
+device: auto
+precision: fp32
+
+profiling:
+  n_warmup: 5
+  n_repeats: 1
+  profile_resolution_subset: 20
+  compute_photometric: true
+  compute_fb_consistency: false
+
+datasets:
+  - name: sintel_clean
+    split: all
+    max_samples: null
+    evaluation_note: >-
+      Cross-dataset MPI-Sintel Clean evaluation (all 1,041 training pairs, 23 sequences).
+      Hybrid pilot_2048 (trained on 2,048 FlyingChairs pairs, 3 epochs) and RAFT C_T_V2
+      are zero-shot on Sintel; RAFT DEFAULT is in-domain on Sintel.
+  - name: sintel_final
+    split: all
+    max_samples: null
+    evaluation_note: >-
+      Cross-dataset MPI-Sintel Final evaluation (all 1,041 training pairs, 23 sequences).
+      Hybrid pilot_2048 (trained on 2,048 FlyingChairs pairs, 3 epochs) and RAFT C_T_V2
+      are zero-shot on Sintel; RAFT DEFAULT is in-domain on Sintel.
+  - name: kitti_2015
+    split: all
+    max_samples: null
+    evaluation_note: >-
+      Cross-dataset KITTI Flow 2015 evaluation (200 sparse LiDAR/CAD pairs at native resolution).
+      Hybrid pilot_2048 (trained on 2,048 FlyingChairs pairs, 3 epochs) and RAFT C_T_V2
+      are zero-shot on KITTI; RAFT DEFAULT is in-domain on KITTI.
+
+methods:
+  - label: farneback_default
+    config: configs/methods/farneback.yaml
+    variant: default
+    device: cpu
+  - label: farneback_tuned
+    config: configs/methods/farneback.yaml
+    variant: large_motion
+    device: cpu
+  - label: dis_ultrafast
+    config: configs/methods/dis.yaml
+    variant: ultrafast
+    device: cpu
+  - label: dis_fast
+    config: configs/methods/dis.yaml
+    variant: fast
+    device: cpu
+  - label: dis_medium
+    config: configs/methods/dis.yaml
+    variant: medium
+    device: cpu
+  - label: raft_small_zs
+    config: configs/methods/raft.yaml
+    variant: raft_small_zero_shot
+    device: auto
+  - label: raft_large_zs
+    config: configs/methods/raft.yaml
+    variant: raft_large_zero_shot
+    device: auto
+  - label: raft_large_indomain
+    config: configs/methods/raft.yaml
+    variant: raft_large_in_domain
+    device: auto
+  - label: hybrid_pilot_2048
+    config: configs/methods/hybrid_dis_cnn.yaml
+    device: auto
+    overrides:
+      checkpoint_filename: hybrid_runs/pilot_2048/best.pt
+      use_checkpoint_config: true
+      allow_random_init: false
+      trained_on: "FlyingChairs (2,048 train subset, 3 epochs; val indices 0..127 used for model selection)"
+  - label: pwc_net
+    config: configs/methods/pwc_net.yaml
+    device: auto
+    overrides:
+      # Never randomly initialized or silently downloaded; skipped explicitly unless verified checkpoint exists.
+      allow_download: false
+      allow_random_init: false

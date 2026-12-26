@@ -11,12 +11,16 @@ from flowbench.visualization.plots import (
     plot_uncertainty_calibration,
 )
 from flowbench.visualization.tables import (
+    build_paired_stats_dataframe,
+    build_summary_dataframe,
     generate_latex_table,
     generate_markdown_summary_table,
     generate_paired_stats_table,
 )
 
 __all__ = [
+    "build_paired_stats_dataframe",
+    "build_summary_dataframe",
     "export_failure_cases_tables",
     "flow_to_color",
     "generate_latex_table",

@@ -20,6 +20,52 @@ def _fmt_stat(stat_dict: dict[str, float] | None, decimals: int = 3) -> str:
     return f"{mean:.{decimals}f} ± {std:.{decimals}f}" if np.isfinite(std) else f"{mean:.{decimals}f}"
 
 
+def build_summary_dataframe(
+    summaries: list[dict[str, Any]],
+    dataset_name: str,
+) -> pd.DataFrame:
+    """Build a structured comparison DataFrame (CSV/Markdown single source of truth)."""
+    rows = [s for s in summaries if s.get("dataset") == dataset_name]
+    table_rows: list[dict[str, Any]] = []
+    for s in rows:
+        meta = s["metadata"]
+        m = s["metrics"]
+        zs = meta.get("is_zero_shot")
+        domain = "N/A (classical)" if zs is None else ("zero-shot" if zs else "in-domain")
+        params_m = f"{meta.get('total_params', 0) / 1e6:.2f}M" if meta.get("total_params", 0) > 0 else "0"
+        fps_e2e = s.get("fps_e2e_median", float("nan"))
+        fps_core = s.get("fps_core_median", float("nan"))
+        rss_delta = s.get("rss_delta_mb")
+        table_rows.append(
+            {
+                "Method": s.get("method_label", meta["name"]),
+                "Family": meta["family"],
+                "Device": meta["device"],
+                "Eval Domain": domain,
+                "Params": params_m,
+                "Total Params": int(meta.get("total_params", 0)),
+                "AEPE (px)": _fmt_stat(m.get("aepe")),
+                "AEPE Mean": m.get("aepe", {}).get("mean", float("nan")),
+                "AEPE Std": m.get("aepe", {}).get("std", float("nan")),
+                "AAE (deg)": _fmt_stat(m.get("aae_deg"), 2),
+                "Fl-all (%)": _fmt_stat(m.get("fl_all"), 2),
+                "Acc<1px (%)": _fmt_stat(m.get("acc_1px_pct"), 1),
+                "Acc<3px (%)": _fmt_stat(m.get("acc_3px_pct"), 1),
+                "Acc<5px (%)": _fmt_stat(m.get("acc_5px_pct"), 1),
+                "Core FPS (med)": f"{fps_core:.2f}" if np.isfinite(fps_core) else "N/A",
+                "E2E FPS (med)": f"{fps_e2e:.2f}" if np.isfinite(fps_e2e) else "N/A",
+                "Core ms (med)": m.get("core_time_ms", {}).get("median", float("nan")),
+                "E2E ms (med)": m.get("end_to_end_ms", {}).get("median", float("nan")),
+                "VRAM (MiB)": f"{s['peak_vram_mb']:.0f}" if s.get("peak_vram_mb") else "—",
+                "RSS Δ (MiB)": f"{rss_delta:.1f}" if rss_delta is not None and np.isfinite(rss_delta) else "—",
+                "Num Pairs": int(s.get("num_pairs", 0)),
+                "Trained On": meta.get("trained_on") or "",
+                "Checkpoint SHA256": meta.get("checkpoint_sha256") or "",
+            }
+        )
+    return pd.DataFrame(table_rows)
+
+
 def generate_markdown_summary_table(
     summaries: list[dict[str, Any]],
     dataset_name: str,
@@ -35,39 +81,28 @@ def generate_markdown_summary_table(
     if evaluation_note:
         parts.append(f"> **Evaluation Note:** {evaluation_note}\n")
 
-    rows = [s for s in summaries if s.get("dataset") == dataset_name]
-    if not rows:
+    summary_df = build_summary_dataframe(summaries, dataset_name)
+    if summary_df.empty:
         parts.append(f"_No verified results recorded for `{dataset_name}` yet (`PENDING`)._\n")
     else:
-        table_rows = []
-        for s in rows:
-            meta = s["metadata"]
-            m = s["metrics"]
-            zs = meta.get("is_zero_shot")
-            domain = "N/A (classical)" if zs is None else ("zero-shot" if zs else "in-domain")
-            params_m = f"{meta.get('total_params', 0) / 1e6:.2f}M" if meta.get("total_params", 0) > 0 else "0"
-            fps_e2e = s.get("fps_e2e_median", float("nan"))
-            fps_core = s.get("fps_core_median", float("nan"))
-            rss_delta = s.get("rss_delta_mb")
-            row: dict[str, Any] = {
-                "Method": s.get("method_label", meta["name"]),
-                "Family": meta["family"],
-                "Device": meta["device"],
-                "Eval Domain": domain,
-                "Params": params_m,
-                "AEPE (px)": _fmt_stat(m.get("aepe")),
-                "AAE (deg)": _fmt_stat(m.get("aae_deg"), 2),
-                "Fl-all (%)": _fmt_stat(m.get("fl_all"), 2),
-                "Acc<1px (%)": _fmt_stat(m.get("acc_1px_pct"), 1),
-                "Acc<3px (%)": _fmt_stat(m.get("acc_3px_pct"), 1),
-                "Acc<5px (%)": _fmt_stat(m.get("acc_5px_pct"), 1),
-                "Core FPS (med)": f"{fps_core:.2f}" if np.isfinite(fps_core) else "N/A",
-                "E2E FPS (med)": f"{fps_e2e:.2f}" if np.isfinite(fps_e2e) else "N/A",
-                "VRAM (MiB)": f"{s['peak_vram_mb']:.0f}" if s.get("peak_vram_mb") else "—",
-                "RSS Δ (MiB)": f"{rss_delta:.1f}" if rss_delta is not None and np.isfinite(rss_delta) else "—",
-            }
-            table_rows.append(row)
-        parts.append(pd.DataFrame(table_rows).to_markdown(index=False))
+        display_cols = [
+            "Method",
+            "Family",
+            "Device",
+            "Eval Domain",
+            "Params",
+            "AEPE (px)",
+            "AAE (deg)",
+            "Fl-all (%)",
+            "Acc<1px (%)",
+            "Acc<3px (%)",
+            "Acc<5px (%)",
+            "Core FPS (med)",
+            "E2E FPS (med)",
+            "VRAM (MiB)",
+            "RSS Δ (MiB)",
+        ]
+        parts.append(summary_df[display_cols].to_markdown(index=False))
 
     ds_skipped = [
         item for item in (skipped or []) if item.get("dataset") in (dataset_name, "<all>", None)
@@ -156,17 +191,17 @@ def generate_latex_table(
     return "\n".join(lines) + "\n"
 
 
-def generate_paired_stats_table(
+def build_paired_stats_dataframe(
     per_pair_df: pd.DataFrame,
     dataset_name: str,
     pairs: list[tuple[str, str]],
     *,
     metric_col: str = "aepe",
     seed: int = 42,
-) -> str:
-    """Compute paired bootstrap 95% CIs and Wilcoxon p-values between method pairs."""
+) -> pd.DataFrame:
+    """Compute paired bootstrap 95% CIs and Wilcoxon p-values as a DataFrame."""
     sub = per_pair_df[per_pair_df["dataset"] == dataset_name]
-    out_rows = []
+    out_rows: list[dict[str, Any]] = []
     for method_a, method_b in pairs:
         da = sub[sub["method"] == method_a][["sample_id", metric_col]].rename(columns={metric_col: "a"})
         db = sub[sub["method"] == method_b][["sample_id", metric_col]].rename(columns={metric_col: "b"})
@@ -184,6 +219,21 @@ def generate_paired_stats_table(
                 "Wilcoxon p-value": f"{wilc['p_value']:.3e}" if np.isfinite(wilc["p_value"]) else "N/A",
             }
         )
-    if not out_rows:
+    return pd.DataFrame(out_rows)
+
+
+def generate_paired_stats_table(
+    per_pair_df: pd.DataFrame,
+    dataset_name: str,
+    pairs: list[tuple[str, str]],
+    *,
+    metric_col: str = "aepe",
+    seed: int = 42,
+) -> str:
+    """Compute paired bootstrap 95% CIs and Wilcoxon p-values between method pairs."""
+    stats_df = build_paired_stats_dataframe(
+        per_pair_df, dataset_name, pairs, metric_col=metric_col, seed=seed
+    )
+    if stats_df.empty:
         return "_No overlapping paired samples available for significance tests._\n"
-    return pd.DataFrame(out_rows).to_markdown(index=False)
+    return stats_df.to_markdown(index=False)

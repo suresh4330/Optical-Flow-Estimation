@@ -38,6 +38,8 @@ from flowbench.visualization.plots import (
     plot_training_curves,
 )
 from flowbench.visualization.tables import (
+    build_paired_stats_dataframe,
+    build_summary_dataframe,
     generate_latex_table,
     generate_markdown_summary_table,
     generate_paired_stats_table,
@@ -420,59 +422,93 @@ def run_benchmark_cli() -> None:
     print(str(out_dir))
 
 
-def generate_report_cli() -> None:
-    parser = argparse.ArgumentParser(description="Generate figures and tables strictly from verified run artifacts.")
-    parser.add_argument("--run-dir", type=Path, required=True)
-    parser.add_argument("--out-dir", type=Path, default=None)
-    parser.add_argument("--training-csv", type=Path, default=None)
-    parser.add_argument("--ablation-csv", type=Path, default=None)
-    args = parser.parse_args()
-    configure_logging("INFO")
+DEFAULT_PAIRED_COMPARISONS: list[tuple[str, str]] = [
+    ("hybrid_pilot_2048", "dis_medium"),
+    ("hybrid_pilot_2048", "dis_fast"),
+    ("hybrid_pilot_2048", "farneback_default"),
+    ("hybrid_pilot_2048", "farneback_tuned"),
+    ("hybrid_pilot_2048", "pwc_net"),
+    ("raft_large_ct", "hybrid_pilot_2048"),
+    ("raft_small_ct", "hybrid_pilot_2048"),
+    ("raft_large_ct", "raft_small_ct"),
+    ("raft_large_ct", "pwc_net"),
+    ("raft_large_ct", "dis_medium"),
+    ("raft_large_ct", "dis_fast"),
+    ("raft_large_ct", "farneback_tuned"),
+    ("raft_large_zs", "hybrid_pilot_2048"),
+    ("raft_small_zs", "hybrid_pilot_2048"),
+    ("raft_large_zs", "pwc_net"),
+    ("raft_large_zs", "dis_medium"),
+    ("raft_large_indomain", "raft_large_zs"),
+    ("hybrid_dis_cnn", "dis_medium"),
+    ("hybrid_dis_cnn", "dis_fast"),
+    ("hybrid_dis_cnn", "pwc_net"),
+]
 
+
+def generate_report_for_run(
+    run_dir: str | Path,
+    *,
+    out_dir: str | Path | None = None,
+    training_csv: str | Path | None = None,
+    ablation_csv: str | Path | None = None,
+) -> dict[str, Any]:
+    """Generate Markdown, LaTeX, CSV tables, failure cases, plots, and index for one run."""
     import matplotlib
 
     matplotlib.use("Agg")
 
-    run_dir = args.run_dir
-    out_dir = args.out_dir or (run_dir / "report_assets")
-    tables_dir = out_dir / "tables"
-    figs_dir = out_dir / "figures"
+    run_path = Path(run_dir)
+    out_path = Path(out_dir) if out_dir is not None else (run_path / "report_assets")
+    tables_dir = out_path / "tables"
+    figs_dir = out_path / "figures"
     tables_dir.mkdir(parents=True, exist_ok=True)
     figs_dir.mkdir(parents=True, exist_ok=True)
 
-    summary_path = run_dir / "summary_metrics.json"
-    pair_path = run_dir / "per_pair_metrics.csv"
-    if not summary_path.is_file() or not pair_path.is_file():
-        raise FileNotFoundError(
-            f"Run directory '{run_dir}' must contain 'summary_metrics.json' and 'per_pair_metrics.csv'."
-        )
+    summary_path = run_path / "summary_metrics.json"
+    pair_path = run_path / "per_pair_metrics.csv"
+    if not summary_path.is_file():
+        raise FileNotFoundError(f"Run directory '{run_path}' is missing 'summary_metrics.json'.")
 
     with summary_path.open("r", encoding="utf-8") as handle:
         summary_payload = json.load(handle)
-    summaries = summary_payload["summaries"]
+    summaries = summary_payload.get("summaries", [])
     skipped = summary_payload.get("skipped", [])
     run_status = summary_payload.get("status")
     eval_notes = summary_payload.get("evaluation_notes", {})
+    alignment = summary_payload.get("sample_id_alignment", {})
 
-    per_pair_df = pd.read_csv(pair_path)
+    if not pair_path.is_file():
+        index_payload = {
+            "run_dir": str(run_path),
+            "status": run_status,
+            "datasets": [],
+            "skipped": skipped,
+            "sample_id_alignment": alignment,
+            "tables": [],
+            "figures": [],
+        }
+        (out_path / "report_index.json").write_text(json.dumps(index_payload, indent=2), encoding="utf-8")
+        logger.warning("Run '%s' has no per_pair_metrics.csv (status=%s); wrote empty report index.", run_path, run_status)
+        return index_payload
+
+    per_pair_df = pd.read_csv(pair_path, dtype={"sample_id": str, "sequence": str})
     datasets = sorted(per_pair_df["dataset"].unique().tolist())
-
-    paired_comparisons = [
-        ("hybrid_pilot_2048", "dis_medium"),
-        ("hybrid_pilot_2048", "dis_fast"),
-        ("hybrid_pilot_2048", "farneback_tuned"),
-        ("raft_large_ct", "hybrid_pilot_2048"),
-        ("raft_small_ct", "hybrid_pilot_2048"),
-        ("raft_large_ct", "pwc_net"),
-        ("raft_large_ct", "dis_medium"),
-        ("hybrid_dis_cnn", "dis_medium"),
-        ("hybrid_dis_cnn", "dis_fast"),
-        ("raft_large_zs", "pwc_net"),
-        ("raft_large_zs", "dis_medium"),
-        ("raft_large_indomain", "raft_large_zs"),
-    ]
+    written_tables: list[str] = []
+    written_figs: list[str] = []
 
     for ds_name in datasets:
+        summary_df = build_summary_dataframe(summaries, ds_name)
+        summary_csv = tables_dir / f"{ds_name}_summary.csv"
+        summary_df.to_csv(summary_csv, index=False)
+        written_tables.append(str(summary_csv))
+
+        stats_df = build_paired_stats_dataframe(per_pair_df, ds_name, pairs=DEFAULT_PAIRED_COMPARISONS)
+        if not stats_df.empty:
+            stats_csv = tables_dir / f"{ds_name}_paired_stats.csv"
+            stats_df.to_csv(stats_csv, index=False)
+            written_tables.append(str(stats_csv))
+
         md = generate_markdown_summary_table(
             summaries,
             ds_name,
@@ -489,13 +525,36 @@ def generate_report_cli() -> None:
             run_status=run_status,
             evaluation_note=eval_notes.get(ds_name),
         )
-        stats_md = generate_paired_stats_table(per_pair_df, ds_name, pairs=paired_comparisons)
-        (tables_dir / f"{ds_name}_summary.md").write_text(md + "\n\n" + stats_md + "\n", encoding="utf-8")
-        (tables_dir / f"{ds_name}_summary.tex").write_text(tex, encoding="utf-8")
-        export_failure_cases_tables(per_pair_df, dataset_name=ds_name, output_dir=tables_dir, top_k=5)
+        stats_md = generate_paired_stats_table(per_pair_df, ds_name, pairs=DEFAULT_PAIRED_COMPARISONS)
+        md_path = tables_dir / f"{ds_name}_summary.md"
+        tex_path = tables_dir / f"{ds_name}_summary.tex"
+        md_path.write_text(md + "\n\n" + stats_md + "\n", encoding="utf-8")
+        tex_path.write_text(tex, encoding="utf-8")
+        written_tables.extend([str(md_path), str(tex_path)])
 
-        plot_pareto_accuracy_vs_fps(summaries, ds_name, figs_dir / f"{ds_name}_pareto.png")
-        if "sintel" in ds_name.lower():
+        fail_md, fail_csv = export_failure_cases_tables(
+            per_pair_df, dataset_name=ds_name, output_dir=tables_dir, top_k=5
+        )
+        if fail_md is not None:
+            written_tables.append(str(fail_md))
+        if fail_csv is not None:
+            written_tables.append(str(fail_csv))
+
+        pareto_path = figs_dir / f"{ds_name}_pareto.png"
+        plot_pareto_accuracy_vs_fps(summaries, ds_name, pareto_path)
+        written_figs.append(str(pareto_path))
+
+        ds_lower = ds_name.lower()
+        if "kitti" in ds_lower:
+            cols = [
+                ("fl_all", "Fl-all"),
+                ("fl_noc", "Fl-noc"),
+                ("fl_occ", "Fl-occ"),
+                ("fl_bg", "Fl-bg"),
+                ("fl_fg", "Fl-fg"),
+            ]
+            ylabel = "Mean Outlier Rate (%)"
+        elif "sintel" in ds_lower:
             cols = [
                 ("epe_noc", "Non-Occ"),
                 ("epe_occ", "Occ"),
@@ -507,26 +566,133 @@ def generate_report_cli() -> None:
             ylabel = "Mean EPE (px)"
         else:
             cols = [
-                ("fl_all", "Fl-all"),
-                ("fl_noc", "Fl-noc"),
-                ("fl_occ", "Fl-occ"),
-                ("fl_bg", "Fl-bg"),
-                ("fl_fg", "Fl-fg"),
+                ("epe_s0_10", "s0–10"),
+                ("epe_s10_40", "s10–40"),
+                ("epe_s40_plus", "s40+"),
+                ("epe_d0_10", "Boundary d0–10"),
+                ("epe_interior", "Interior"),
             ]
-            ylabel = "Mean Outlier Rate (%)"
+            ylabel = "Mean EPE (px)"
         try:
-            plot_regime_breakdown(
-                per_pair_df, ds_name, cols, figs_dir / f"{ds_name}_breakdown.png", ylabel=ylabel
-            )
+            bd_path = figs_dir / f"{ds_name}_breakdown.png"
+            plot_regime_breakdown(per_pair_df, ds_name, cols, bd_path, ylabel=ylabel)
+            written_figs.append(str(bd_path))
         except ValueError:
             logger.warning("Skipping breakdown plot for %s (no populated columns).", ds_name)
 
-    if args.training_csv is not None and args.training_csv.is_file():
-        plot_training_curves(args.training_csv, figs_dir / "hybrid_training_curves.png")
-    if args.ablation_csv is not None and args.ablation_csv.is_file():
-        plot_ablation_deltas(pd.read_csv(args.ablation_csv), figs_dir / "ablation_deltas.png")
+    if training_csv is not None and Path(training_csv).is_file():
+        tc_path = figs_dir / "hybrid_training_curves.png"
+        plot_training_curves(training_csv, tc_path)
+        written_figs.append(str(tc_path))
+    if ablation_csv is not None and Path(ablation_csv).is_file():
+        ab_path = figs_dir / "ablation_deltas.png"
+        plot_ablation_deltas(pd.read_csv(ablation_csv), ab_path)
+        written_figs.append(str(ab_path))
 
     from flowbench.io.images import save_image_rgb
 
-    save_image_rgb(figs_dir / "colorwheel_legend.png", render_colorwheel_legend(256))
-    logger.info("Report assets written to %s", out_dir)
+    cw_path = figs_dir / "colorwheel_legend.png"
+    save_image_rgb(cw_path, render_colorwheel_legend(256))
+    written_figs.append(str(cw_path))
+
+    index_payload = {
+        "run_dir": str(run_path),
+        "out_dir": str(out_path),
+        "status": run_status,
+        "datasets": datasets,
+        "skipped": skipped,
+        "sample_id_alignment": alignment,
+        "tables": written_tables,
+        "figures": written_figs,
+    }
+    (out_path / "report_index.json").write_text(json.dumps(index_payload, indent=2), encoding="utf-8")
+    logger.info("Report assets written to %s", out_path)
+    return index_payload
+
+
+def generate_report_cli() -> None:
+    parser = argparse.ArgumentParser(description="Generate figures and tables strictly from verified run artifacts.")
+    parser.add_argument("--run-dir", type=Path, required=True)
+    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--training-csv", type=Path, default=None)
+    parser.add_argument("--ablation-csv", type=Path, default=None)
+    args = parser.parse_args()
+    configure_logging("INFO")
+    generate_report_for_run(
+        args.run_dir,
+        out_dir=args.out_dir,
+        training_csv=args.training_csv,
+        ablation_csv=args.ablation_csv,
+    )
+
+
+def run_colab_benchmark_cli() -> None:
+    parser = argparse.ArgumentParser(
+        description="Single-command automated optical flow benchmark workflow for Colab T4."
+    )
+    _add_path_args(parser)
+    parser.add_argument("--datasets-config", type=Path, default=Path("configs/datasets.yaml"))
+    parser.add_argument(
+        "--hybrid-checkpoint",
+        type=Path,
+        default=Path("hybrid_runs/pilot_2048/best.pt"),
+        help="Existing Hybrid checkpoint (relative to FLOW_WEIGHTS_DIR or absolute). Read-only.",
+    )
+    parser.add_argument(
+        "--pwc-weights",
+        type=Path,
+        default=Path("pwc_net/network-default.pytorch"),
+        help="Optional PWC-Net checkpoint path (never downloaded or randomly initialized).",
+    )
+    parser.add_argument(
+        "--flying-chairs-zip",
+        type=Path,
+        default=Path("/content/FlyingChairs.zip"),
+    )
+    parser.add_argument("--skip-flying-chairs", action="store_true")
+    parser.add_argument("--no-download-flying-chairs", action="store_true")
+    parser.add_argument("--download-optional-datasets", action="store_true")
+    parser.add_argument("--skip-sintel-kitti", action="store_true")
+    parser.add_argument("--remove-optional-zips-after-verify", action="store_true")
+    parser.add_argument("--skip-qualitative", action="store_true")
+    parser.add_argument("--skip-export-bundle", action="store_true")
+    parser.add_argument(
+        "--no-allow-download",
+        action="store_true",
+        help="Disable RAFT weight downloads (PWC-Net is always opted out via YAML).",
+    )
+    parser.add_argument("--allow-cpu", action="store_true", help="Allow running without CUDA GPU.")
+    parser.add_argument("--max-samples", type=int, default=None)
+    parser.add_argument("--only-methods", nargs="+", default=None)
+    parser.add_argument("--max-retries", type=int, default=30)
+    parser.add_argument("--timeout-s", type=int, default=120)
+    args = parser.parse_args()
+    configure_logging("INFO")
+
+    from flowbench.colab_pipeline import run_colab_benchmark_pipeline
+
+    result = run_colab_benchmark_pipeline(
+        project_root=args.project_root,
+        data_root=args.data_root,
+        weights_root=args.weights_root,
+        cache_root=args.cache_root,
+        results_root=args.results_root,
+        datasets_config=args.datasets_config,
+        hybrid_checkpoint=args.hybrid_checkpoint,
+        pwc_weights=args.pwc_weights,
+        flying_chairs_zip=args.flying_chairs_zip,
+        skip_flying_chairs=args.skip_flying_chairs,
+        download_flying_chairs=(not args.no_download_flying_chairs),
+        download_optional_datasets=args.download_optional_datasets,
+        skip_sintel_kitti=args.skip_sintel_kitti,
+        remove_optional_zips_after_verify=args.remove_optional_zips_after_verify,
+        skip_qualitative=args.skip_qualitative,
+        skip_export_bundle=args.skip_export_bundle,
+        allow_download_for_raft=(not args.no_allow_download),
+        allow_cpu=args.allow_cpu,
+        max_samples=args.max_samples,
+        only_methods=args.only_methods,
+        max_retries=args.max_retries,
+        timeout_s=args.timeout_s,
+    )
+    print(json.dumps(result, indent=2, default=str))

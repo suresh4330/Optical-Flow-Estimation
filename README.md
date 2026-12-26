@@ -74,19 +74,33 @@ Use **fast local Colab SSD** (`/content/datasets`, `/content/cache`) for large r
 4. Run a quick 1-epoch smoke check (`--epochs 1 --max-train-samples 64 --max-val-samples 16 --no-dis-cache`), optional DIS cache (`scripts/cache_dis_flows.py`), then full training (`scripts/train_hybrid.py --config configs/train_hybrid.yaml --num-workers 2`).
 5. Resume cleanly after any Colab disconnect with `--resume .../last.pt` (restores model, optimizer, scheduler, AMP scaler, early-stopping counters, CSV headers, and RNG states).
 
-#### Step B — Benchmark Suite & Report Assets (`notebooks/02_colab_benchmark_suite.ipynb`)
+#### Step B — Single-Cell Automated Benchmark Suite & Report Assets (`notebooks/02_colab_benchmark_suite.ipynb`)
 
-1. Place **MPI-Sintel** (`clean`, `final`, `flow`, `occlusions`, `invalid`) and **KITTI Flow 2015** (`image_2`, `flow_occ`, `flow_noc`, `obj_map`) under `$FLOW_DATA_DIR` (`/content/datasets/`).
+Open [notebooks/02_colab_benchmark_suite.ipynb](notebooks/02_colab_benchmark_suite.ipynb) on a **T4 GPU** runtime and run **Cell 1** only. It automatically mounts Google Drive safely, syncs `main`, audits `pilot_2048/best.pt` read-only (never retrains or overwrites), checks PWC-Net weights (`allow_download: false`, never random init), resumes/CRC-verifies/extracts FlyingChairs (single CRC pass) + exports disjoint `pilot128`/`heldout512` IDs, runs the held-out 512 benchmark, optionally prepares & runs **MPI-Sintel** (`clean`/`final`) and **KITTI 2015** (`configs/benchmark_sintel_kitti_pilot.yaml` with honest `hybrid_pilot_2048` zero-shot tags), generates all tables/plots/qualitative grids for every run, and saves a commit-safe `.zip` export bundle to Google Drive.
+
+Equivalent CLI invocation (once Drive is mounted and env vars are configured):
+
+```bash
+python -u scripts/run_colab_benchmark.py \
+    --hybrid-checkpoint /content/drive/MyDrive/optical_flow/weights/hybrid_runs/pilot_2048/best.pt \
+    --pwc-weights /content/drive/MyDrive/optical_flow/weights/pwc_net/network-default.pytorch \
+    --flying-chairs-zip /content/FlyingChairs.zip \
+    --download-optional-datasets
+```
+
+Manual / granular suite commands:
+
+1. Place **MPI-Sintel** (`clean`, `final`, `flow`, `occlusions`, `invalid`) and **KITTI Flow 2015** (`image_2`, `flow_occ`, `flow_noc`, `obj_map`) under `$FLOW_DATA_DIR` (`/content/datasets/`), or let `run_colab_benchmark.py --download-optional-datasets` resume official mirrors safely.
 2. Run the unified benchmark suite without manually editing YAML configs:
    ```bash
    python scripts/run_benchmark.py \
-       --config configs/benchmark_full.yaml \
-       --hybrid-checkpoint /content/drive/MyDrive/optical_flow/weights/hybrid_runs/hybrid_dis_cnn_flying_chairs/best.pt \
+       --config configs/benchmark_sintel_kitti_pilot.yaml \
+       --hybrid-checkpoint /content/drive/MyDrive/optical_flow/weights/hybrid_runs/pilot_2048/best.pt \
        --pwc-weights /content/drive/MyDrive/optical_flow/weights/pwc_net/network-default.pytorch \
        --allow-download
    ```
-   *(Verify upstream license terms for `network-default.pytorch` before downloading/redistributing. Omit `--allow-download` once weights are cached in Google Drive `TORCH_HOME`.)*
-3. Generate verified Markdown/LaTeX tables (incl. `Params`, `AAE`, `Fl-all`, `Acc<1/3/5px`, `Core/E2E FPS`, `VRAM`, `RSS Δ`, status & skipped disclosures), failure-case analysis tables/CSVs, colorwheel legend, Pareto curves, regime breakdowns, training curves, optional ablation deltas, and paired Wilcoxon tests:
+   *(Use `configs/benchmark_full.yaml` when evaluating a full 40-epoch `hybrid_dis_cnn` checkpoint. Explicit per-method `allow_download: false` in YAML always overrides `--allow-download`, so PWC-Net never silently downloads or uses random weights. Omit `--allow-download` once RAFT weights are cached in Google Drive `TORCH_HOME`.)*
+3. Generate verified Markdown/LaTeX/**CSV** tables (incl. `Params`, `AAE`, `Fl-all`, `Acc<1/3/5px`, `Core/E2E FPS`, `VRAM`, `RSS Δ`, status & skipped disclosures), paired stats CSV+MD, failure-case analysis tables/CSVs, colorwheel legend, Pareto curves, regime breakdowns, training curves, optional ablation deltas, and `report_index.json`:
    ```bash
    python scripts/generate_report_assets.py \
        --run-dir "<RUN_DIR>" \
@@ -96,6 +110,7 @@ Use **fast local Colab SSD** (`/content/datasets`, `/content/cache`) for large r
 
 #### Preliminary Held-Out FlyingChairs Benchmark (`pilot_2048`)
 - `configs/benchmark_flying_chairs_val512_heldout.yaml` — **primary** comparison on official validation indices `128..639` (`512` pairs excluded from `pilot_2048` model selection).
+- `configs/benchmark_sintel_kitti_pilot.yaml` — cross-dataset MPI-Sintel (`clean`/`final`) and KITTI 2015 evaluation reusing `pilot_2048/best.pt` (explicitly labeled `hybrid_pilot_2048`, zero-shot on Sintel/KITTI).
 - `configs/benchmark_flying_chairs_val128_diagnostic.yaml` — **diagnostic/smoke only** on indices `0..127` (**overlaps `pilot_2048` model selection; NOT independent**).
 - `configs/benchmark_flying_chairs_val.yaml` — full `640`-pair official val split (discloses overlap of indices `0..127`).
 
@@ -138,8 +153,8 @@ After Colab Phase 6 runs finish, copy only lightweight summaries (`run_manifest.
 
 ## Repository Layout
 
-- `src/flowbench/` — modular package (`io`, `data` incl. `flying_chairs_prep.py`, `ops`, `methods/{classical,deep,hybrid}`, `evaluation`, `training`, `visualization`, `config`, `reproducibility`, `device`, `cli`)
-- `configs/` — YAML experiment, dataset, method, training, ablation, and benchmark specifications
-- `scripts/` — thin CLI entry points (`verify_env.py`, `prepare_flying_chairs.py`, `cache_dis_flows.py`, `train_hybrid.py`, `run_ablations.py`, `run_benchmark.py`, `generate_report_assets.py`)
-- `notebooks/` — thin Colab T4 orchestration notebooks (`01_colab_train_hybrid_dis_cnn.ipynb`, `02_colab_benchmark_suite.ipynb`)
-- `tests/` — analytical unit tests covering I/O, FlyingChairs zip/split prep, warping/transforms/worker RNG, metrics + accuracy thresholds, pure-PyTorch correlation, Hybrid zero-init identity & checkpoint auto-sync, resume/early-stopping, manifest/profiling logging, and headless visualization
+- `src/flowbench/` — modular package (`io`, `data` incl. `flying_chairs_prep.py` & `dataset_prep.py`, `ops`, `methods/{classical,deep,hybrid}`, `evaluation`, `training`, `visualization`, `colab_pipeline`, `config`, `reproducibility`, `device`, `cli`)
+- `configs/` — YAML experiment, dataset, method, training, ablation, and benchmark specifications (incl. `benchmark_flying_chairs_val512_heldout.yaml` & `benchmark_sintel_kitti_pilot.yaml`)
+- `scripts/` — thin CLI entry points (`verify_env.py`, `prepare_flying_chairs.py`, `cache_dis_flows.py`, `train_hybrid.py`, `run_ablations.py`, `run_benchmark.py`, `run_colab_benchmark.py`, `generate_report_assets.py`)
+- `notebooks/` — thin Colab T4 orchestration notebooks (`01_colab_train_hybrid_dis_cnn.ipynb`, single-cell `02_colab_benchmark_suite.ipynb`)
+- `tests/` — analytical unit tests covering I/O, FlyingChairs/Sintel/KITTI zip & split prep, warping/transforms/worker RNG, metrics + accuracy thresholds, pure-PyTorch correlation, Hybrid zero-init identity & checkpoint audit/auto-sync, resume/early-stopping, manifest/profiling logging, end-to-end Colab pipeline orchestration, notebook syntax, and headless visualization

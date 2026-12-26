@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+import time
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -212,18 +213,34 @@ def prepare_flying_chairs_from_zip(
     extracted = 0
     skipped = 0
     with zipfile.ZipFile(archive, "r") as zf:
+        members: list[tuple[zipfile.ZipInfo, str, str]] = []
         for info in zf.infolist():
             classified = _classify_zip_member(info.filename)
             if classified is None:
                 continue
             kind, fname = classified
+            members.append((info, kind, fname))
+        total_members = len(members)
+        t_last_log = time.monotonic()
+        for idx, (info, kind, fname) in enumerate(members, start=1):
             target = (split_dst if kind == "split" else data_dir / fname)
             if target.is_file() and not overwrite and target.stat().st_size == info.file_size:
                 skipped += 1
-                continue
-            with zf.open(info, "r") as src, target.open("wb") as dst:
-                shutil.copyfileobj(src, dst, length=1024 * 1024)
-            extracted += 1
+            else:
+                with zf.open(info, "r") as src, target.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                extracted += 1
+            now = time.monotonic()
+            if idx == total_members or idx % 2000 == 0 or (now - t_last_log) >= 15.0:
+                logger.info(
+                    "Extracting FlyingChairs: %d/%d files (%.1f%%; extracted=%d, skipped=%d)",
+                    idx,
+                    total_members,
+                    100.0 * idx / max(total_members, 1),
+                    extracted,
+                    skipped,
+                )
+                t_last_log = now
 
     # Optionally copy or download ONLY the tiny (~45 KB) official split file if absent.
     if split_file_path is not None:
