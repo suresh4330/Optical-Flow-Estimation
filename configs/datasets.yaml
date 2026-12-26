@@ -1,0 +1,38 @@
+datasets:
+  flying_chairs:
+    subdir: FlyingChairs_release/data
+    split_file: FlyingChairs_release/FlyingChairs_train_val.txt
+    train_label: 1
+    val_label: 2
+    expected_image_ext: .ppm
+    expected_flow_ext: .flo
+    description: "Synthetic chair imagery (22,232 train / 640 val official split)."
+
+  sintel_clean:
+    subdir: MPI-Sintel-complete/training
+    pass_name: clean
+    # Strict sequence-level holdout for optional Sintel fine-tuning/val
+    # Zero overlap with any frame in train sequences.
+    val_sequences:
+      - alley_1
+      - ambush_5
+      - bamboo_2
+      - market_6
+      - temple_2
+    description: "MPI-Sintel training clean pass (23 sequences, 1,041 pairs)."
+
+  sintel_final:
+    subdir: MPI-Sintel-complete/training
+    pass_name: final
+    val_sequences:
+      - alley_1
+      - ambush_5
+      - bamboo_2
+      - market_6
+      - temple_2
+    description: "MPI-Sintel training final pass with blur/defocus/atmosphere."
+
+  kitti_2015:
+    subdir: KITTI_2015/training
+    use_occ: true
+    description: "KITTI Flow 2015 training set (200 sparse LiDAR/CAD pairs)."

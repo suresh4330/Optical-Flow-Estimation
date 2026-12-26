@@ -1,0 +1,128 @@
+"""Markdown and LaTeX summary table generation strictly from verified run logs."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from flowbench.evaluation.stats import paired_bootstrap_ci, paired_wilcoxon_test
+
+
+def _fmt_stat(stat_dict: dict[str, float] | None, decimals: int = 3) -> str:
+    if not stat_dict:
+        return "PENDING"
+    mean = stat_dict.get("mean", float("nan"))
+    std = stat_dict.get("std", float("nan"))
+    if not np.isfinite(mean):
+        return "N/A"
+    return f"{mean:.{decimals}f} ± {std:.{decimals}f}" if np.isfinite(std) else f"{mean:.{decimals}f}"
+
+
+def generate_markdown_summary_table(
+    summaries: list[dict[str, Any]],
+    dataset_name: str,
+) -> str:
+    """Build a Markdown comparison table with device, domain, and efficiency columns."""
+    rows = [s for s in summaries if s.get("dataset") == dataset_name]
+    if not rows:
+        return f"_No verified results recorded for `{dataset_name}` yet (`PENDING`)._\n"
+
+    table_rows = []
+    for s in rows:
+        meta = s["metadata"]
+        m = s["metrics"]
+        zs = meta.get("is_zero_shot")
+        domain = "N/A (classical)" if zs is None else ("zero-shot" if zs else "in-domain")
+        params_m = f"{meta.get('total_params', 0) / 1e6:.2f}M" if meta.get("total_params", 0) > 0 else "0"
+        fps = s.get("fps_e2e_median", float("nan"))
+        row: dict[str, Any] = {
+            "Method": s.get("method_label", meta["name"]),
+            "Family": meta["family"],
+            "Device": meta["device"],
+            "Eval Domain": domain,
+            "Params": params_m,
+            "AEPE (px)": _fmt_stat(m.get("aepe")),
+            "AAE (deg)": _fmt_stat(m.get("aae_deg"), 2),
+            "Fl-all (%)": _fmt_stat(m.get("fl_all"), 2),
+            "E2E FPS (med)": f"{fps:.2f}" if np.isfinite(fps) else "N/A",
+            "VRAM (MiB)": f"{s['peak_vram_mb']:.0f}" if s.get("peak_vram_mb") else "—",
+        }
+        table_rows.append(row)
+
+    return pd.DataFrame(table_rows).to_markdown(index=False)
+
+
+def generate_latex_table(
+    summaries: list[dict[str, Any]],
+    dataset_name: str,
+    *,
+    caption: str | None = None,
+    label: str | None = None,
+) -> str:
+    """Build a clean booktabs LaTeX table for reports/papers."""
+    rows = [s for s in summaries if s.get("dataset") == dataset_name]
+    if not rows:
+        return f"% No verified results for {dataset_name} yet (PENDING).\n"
+
+    lines = [
+        r"\begin{table}[t]",
+        r"\centering",
+        r"\begin{tabular}{llcccc}",
+        r"\toprule",
+        r"Method & Device & Domain & AEPE (px) & Fl-all (\%) & E2E FPS \\",
+        r"\midrule",
+    ]
+    for s in rows:
+        meta = s["metadata"]
+        m = s["metrics"]
+        zs = meta.get("is_zero_shot")
+        domain = "classical" if zs is None else ("zero-shot" if zs else "in-domain")
+        fps = s.get("fps_e2e_median", float("nan"))
+        fps_str = f"{fps:.2f}" if np.isfinite(fps) else "--"
+        name = str(s.get("method_label", meta["name"])).replace("_", r"\_")
+        lines.append(
+            f"{name} & {meta['device']} & {domain} & "
+            f"{_fmt_stat(m.get('aepe'))} & {_fmt_stat(m.get('fl_all'), 2)} & {fps_str} \\\\"
+        )
+    lines.extend([r"\bottomrule", r"\end{tabular}"])
+    if caption:
+        lines.append(rf"\caption{{{caption}}}")
+    if label:
+        lines.append(rf"\label{{{label}}}")
+    lines.append(r"\end{table}")
+    return "\n".join(lines) + "\n"
+
+
+def generate_paired_stats_table(
+    per_pair_df: pd.DataFrame,
+    dataset_name: str,
+    pairs: list[tuple[str, str]],
+    *,
+    metric_col: str = "aepe",
+    seed: int = 42,
+) -> str:
+    """Compute paired bootstrap 95% CIs and Wilcoxon p-values between method pairs."""
+    sub = per_pair_df[per_pair_df["dataset"] == dataset_name]
+    out_rows = []
+    for method_a, method_b in pairs:
+        da = sub[sub["method"] == method_a][["sample_id", metric_col]].rename(columns={metric_col: "a"})
+        db = sub[sub["method"] == method_b][["sample_id", metric_col]].rename(columns={metric_col: "b"})
+        merged = da.merge(db, on="sample_id", how="inner")
+        if merged.empty:
+            continue
+        boot = paired_bootstrap_ci(merged["a"].to_numpy(), merged["b"].to_numpy(), seed=seed)
+        wilc = paired_wilcoxon_test(merged["a"].to_numpy(), merged["b"].to_numpy())
+        out_rows.append(
+            {
+                "Comparison (A − B)": f"{method_a} − {method_b}",
+                "N Pairs": int(boot["n"]),
+                f"Mean Δ{metric_col}": f"{boot['mean_diff']:+.4f}",
+                "95% Bootstrap CI": f"[{boot['ci_low']:+.4f}, {boot['ci_high']:+.4f}]",
+                "Wilcoxon p-value": f"{wilc['p_value']:.3e}" if np.isfinite(wilc["p_value"]) else "N/A",
+            }
+        )
+    if not out_rows:
+        return "_No overlapping paired samples available for significance tests._\n"
+    return pd.DataFrame(out_rows).to_markdown(index=False)

@@ -1,0 +1,21 @@
+name: raft
+family: deep
+params:
+  variant: raft_large           # raft_large | raft_small
+  weights_name: C_T_V2          # Zero-shot on Sintel/KITTI; DEFAULT/C_T_SKHT_V2 is in-domain on Sintel/KITTI
+  num_flow_updates: 20
+  padding_multiple: 8
+  allow_download: false         # Opt-in on Colab / online runs
+variants:
+  raft_large_zero_shot:
+    variant: raft_large
+    weights_name: C_T_V2
+    num_flow_updates: 20
+  raft_large_in_domain:
+    variant: raft_large
+    weights_name: DEFAULT
+    num_flow_updates: 20
+  raft_small_zero_shot:
+    variant: raft_small
+    weights_name: C_T_V2
+    num_flow_updates: 12

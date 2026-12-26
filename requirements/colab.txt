@@ -1,0 +1,13 @@
+# Colab-safe requirements: intentionally omits torch & torchvision
+# so Google Colab's preinstalled CUDA builds are never overwritten.
+numpy>=1.26
+pandas>=2.0
+matplotlib>=3.7
+opencv-python-headless>=4.8
+scipy>=1.11
+Pillow>=10.0
+PyYAML>=6.0
+pydantic>=2.0
+tqdm>=4.66
+psutil>=5.9
+tabulate>=0.9

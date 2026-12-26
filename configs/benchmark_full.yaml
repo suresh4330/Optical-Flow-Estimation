@@ -1,0 +1,63 @@
+experiment_name: benchmark_full_suite
+seed: 42
+deterministic: true
+device: auto
+precision: fp32
+
+profiling:
+  n_warmup: 5
+  n_repeats: 1
+  profile_resolution_subset: 20   # Number of pairs used for repeated latency stats if desired
+  compute_photometric: true
+  compute_fb_consistency: false   # Enable explicitly when benchmarking reverse pass cost
+
+datasets:
+  - name: sintel_clean
+    split: all                    # Full zero-shot evaluation when models are trained on Chairs/Things
+    max_samples: null
+  - name: sintel_final
+    split: all
+    max_samples: null
+  - name: kitti_2015
+    split: all
+    max_samples: null
+
+methods:
+  - label: farneback_default
+    config: configs/methods/farneback.yaml
+    variant: default
+    device: cpu
+  - label: farneback_tuned
+    config: configs/methods/farneback.yaml
+    variant: large_motion
+    device: cpu
+  - label: dis_ultrafast
+    config: configs/methods/dis.yaml
+    variant: ultrafast
+    device: cpu
+  - label: dis_fast
+    config: configs/methods/dis.yaml
+    variant: fast
+    device: cpu
+  - label: dis_medium
+    config: configs/methods/dis.yaml
+    variant: medium
+    device: cpu
+  - label: pwc_net
+    config: configs/methods/pwc_net.yaml
+    device: auto
+  - label: raft_small_zs
+    config: configs/methods/raft.yaml
+    variant: raft_small_zero_shot
+    device: auto
+  - label: raft_large_zs
+    config: configs/methods/raft.yaml
+    variant: raft_large_zero_shot
+    device: auto
+  - label: raft_large_indomain
+    config: configs/methods/raft.yaml
+    variant: raft_large_in_domain
+    device: auto
+  - label: hybrid_dis_cnn
+    config: configs/methods/hybrid_dis_cnn.yaml
+    device: auto

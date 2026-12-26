@@ -1,0 +1,14 @@
+name: pwc_net
+family: deep
+params:
+  architecture: pytorch_pwc_compat   # Exact Sun et al. 2018 / sniklaus pytorch-pwc compatible layout
+  padding_multiple: 64
+  max_displacement: 4
+  output_flow_scale: 20.0
+  weights_filename: pwc_net/network-default.pytorch
+  weights_sha256: null               # Populate after verified external download
+  allow_random_init: false           # Fail loudly unless explicitly testing architecture
+  allow_download: false              # Never silently download weights
+  trained_on: "FlyingChairs + FlyingThings3D (sniklaus/pytorch-pwc default port)"
+  weights_url: "http://content.sniklaus.com/github/pytorch-pwc/network-default.pytorch"
+  license_note: "Verify upstream PWC-Net / NVIDIA / sniklaus license terms before redistribution."

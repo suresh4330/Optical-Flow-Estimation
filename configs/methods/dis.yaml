@@ -1,0 +1,24 @@
+name: dis
+family: classical
+params:
+  preset: FAST               # ULTRAFAST | FAST | MEDIUM
+  finest_scale: null         # null keeps OpenCV preset default
+  patch_size: null
+  patch_stride: null
+  gradient_descent_iterations: null
+  variational_refinement_iterations: null
+  variational_refinement_alpha: null
+  variational_refinement_gamma: null
+  variational_refinement_delta: null
+  use_mean_normalization: true
+  use_spatial_propagation: true
+variants:
+  ultrafast:
+    preset: ULTRAFAST
+  fast:
+    preset: FAST
+  medium:
+    preset: MEDIUM
+  medium_no_var:
+    preset: MEDIUM
+    variational_refinement_iterations: 0

@@ -1,0 +1,309 @@
+"""Command-line entry points backing `scripts/` and installed `flowbench-*` commands."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from tqdm import tqdm
+
+from flowbench.config import configure_logging, deep_merge, load_yaml, resolve_paths
+from flowbench.data.base import build_dataset
+from flowbench.evaluation.runner import run_benchmark_suite
+from flowbench.io.cache import save_cached_flow
+from flowbench.methods.classical.dis import DISEstimator
+from flowbench.reproducibility import collect_environment_info
+from flowbench.training.trainer import train_hybrid_model
+from flowbench.visualization.plots import (
+    plot_ablation_deltas,
+    plot_pareto_accuracy_vs_fps,
+    plot_regime_breakdown,
+    plot_training_curves,
+)
+from flowbench.visualization.tables import (
+    generate_latex_table,
+    generate_markdown_summary_table,
+    generate_paired_stats_table,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _add_path_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--project-root", type=Path, default=Path.cwd())
+    parser.add_argument("--data-root", type=Path, default=None)
+    parser.add_argument("--weights-root", type=Path, default=None)
+    parser.add_argument("--cache-root", type=Path, default=None)
+    parser.add_argument("--results-root", type=Path, default=None)
+
+
+def verify_env_cli() -> None:
+    parser = argparse.ArgumentParser(description="Inspect environment, hardware, and external paths.")
+    _add_path_args(parser)
+    args = parser.parse_args()
+    configure_logging("INFO")
+    paths = resolve_paths(
+        args.project_root,
+        data_root=args.data_root,
+        weights_root=args.weights_root,
+        cache_root=args.cache_root,
+        results_root=args.results_root,
+    )
+    report = {
+        "environment": collect_environment_info(),
+        "resolved_paths": paths.model_dump(mode="json"),
+        "paths_exist": {
+            "data_root": paths.data_root.is_dir(),
+            "weights_root": paths.weights_root.is_dir(),
+            "cache_root": paths.cache_root.is_dir(),
+            "results_root": paths.results_root.is_dir(),
+        },
+    }
+    print(json.dumps(report, indent=2))
+
+
+def cache_dis_flows_cli() -> None:
+    parser = argparse.ArgumentParser(description="Precompute DIS forward/backward flows for fast T4 training.")
+    _add_path_args(parser)
+    parser.add_argument("--datasets-config", type=Path, default=Path("configs/datasets.yaml"))
+    parser.add_argument("--dataset", type=str, default="flying_chairs")
+    parser.add_argument("--splits", nargs="+", default=["train", "val"])
+    parser.add_argument("--preset", type=str, default="MEDIUM", choices=["ULTRAFAST", "FAST", "MEDIUM"])
+    parser.add_argument("--include-backward", action="store_true", default=True)
+    parser.add_argument("--no-backward", action="store_false", dest="include_backward")
+    parser.add_argument("--dtype", type=str, default="float16", choices=["float16", "float32"])
+    parser.add_argument("--max-samples", type=int, default=None)
+    parser.add_argument("--overwrite", action="store_true")
+    args = parser.parse_args()
+    configure_logging("INFO")
+
+    paths = resolve_paths(
+        args.project_root,
+        data_root=args.data_root,
+        weights_root=args.weights_root,
+        cache_root=args.cache_root,
+        results_root=args.results_root,
+    )
+    ds_cfg = load_yaml(args.datasets_config)
+    dis = DISEstimator(params={"preset": args.preset})
+    dis.prepare()
+    tag = f"dis_{args.preset.lower()}"
+    cache_dir = paths.cache_root / args.dataset / tag
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    for split in args.splits:
+        ds = build_dataset(args.dataset, paths.data_root, ds_cfg, split=split, max_samples=args.max_samples)
+        for idx in tqdm(range(len(ds)), desc=f"Caching {args.dataset}/{split} ({tag})"):
+            sample = ds[idx]
+            target = cache_dir / f"{sample.sample_id}.npz"
+            if target.is_file() and not args.overwrite:
+                continue
+            fwd = dis.predict(sample.img1, sample.img2).flow
+            bwd = dis.predict(sample.img2, sample.img1).flow if args.include_backward else None
+            save_cached_flow(target, fwd, bwd, dtype=args.dtype)
+    logger.info("DIS cache complete under %s", cache_dir)
+
+
+def train_hybrid_cli() -> None:
+    parser = argparse.ArgumentParser(description="Train or resume Hybrid DIS + CNN optical flow refiner.")
+    _add_path_args(parser)
+    parser.add_argument("--config", type=Path, default=Path("configs/train_hybrid.yaml"))
+    parser.add_argument("--datasets-config", type=Path, default=Path("configs/datasets.yaml"))
+    parser.add_argument("--output-dir", type=Path, default=None)
+    parser.add_argument("--resume", type=Path, default=None)
+    args = parser.parse_args()
+    configure_logging("INFO")
+
+    paths = resolve_paths(
+        args.project_root,
+        data_root=args.data_root,
+        weights_root=args.weights_root,
+        cache_root=args.cache_root,
+        results_root=args.results_root,
+    )
+    cfg = load_yaml(args.config)
+    if args.resume is not None:
+        cfg.setdefault("training", {})["resume_from"] = str(args.resume)
+    run_dir = train_hybrid_model(
+        cfg,
+        paths,
+        datasets_cfg_path=args.datasets_config,
+        project_root=args.project_root,
+        output_dir=args.output_dir,
+    )
+    logger.info("Training finished. Artifacts in %s", run_dir)
+
+
+def run_ablations_cli() -> None:
+    parser = argparse.ArgumentParser(description="Run YAML-defined Hybrid DIS + CNN ablation matrix.")
+    _add_path_args(parser)
+    parser.add_argument("--config", type=Path, default=Path("configs/ablations_hybrid.yaml"))
+    parser.add_argument("--datasets-config", type=Path, default=Path("configs/datasets.yaml"))
+    parser.add_argument("--only", nargs="+", default=None)
+    args = parser.parse_args()
+    configure_logging("INFO")
+
+    paths = resolve_paths(
+        args.project_root,
+        data_root=args.data_root,
+        weights_root=args.weights_root,
+        cache_root=args.cache_root,
+        results_root=args.results_root,
+    )
+    matrix = load_yaml(args.config)
+    base_cfg = load_yaml(args.project_root / matrix["base_config"])
+    root_out = paths.weights_root / matrix.get("output_subdir", "ablations_hybrid")
+    root_out.mkdir(parents=True, exist_ok=True)
+
+    summary_rows: list[dict[str, Any]] = []
+    for run in matrix.get("runs", []):
+        run_id = str(run["id"])
+        if args.only and run_id not in args.only:
+            continue
+        merged = deep_merge(base_cfg, run.get("overrides") or {})
+        merged["experiment_name"] = run_id
+        run_dir = train_hybrid_model(
+            merged,
+            paths,
+            datasets_cfg_path=args.datasets_config,
+            project_root=args.project_root,
+            output_dir=root_out / run_id,
+        )
+        log_csv = run_dir / "training_log.csv"
+        if log_csv.is_file():
+            df = pd.read_csv(log_csv)
+            best_idx = df["val_aepe"].idxmin() if "val_aepe" in df.columns and df["val_aepe"].notna().any() else None
+            if best_idx is not None:
+                summary_rows.append(
+                    {
+                        "run_id": run_id,
+                        "description": run.get("description", ""),
+                        "best_epoch": int(df.loc[best_idx, "epoch"]),
+                        "best_val_aepe": float(df.loc[best_idx, "val_aepe"]),
+                        "dis_aepe": float(df.loc[best_idx, "val_dis_aepe"]),
+                        "delta_vs_dis": float(df.loc[best_idx, "val_delta_vs_dis"]),
+                    }
+                )
+    if summary_rows:
+        summary_df = pd.DataFrame(summary_rows)
+        summary_df.to_csv(root_out / "ablation_summary.csv", index=False)
+        plot_ablation_deltas(summary_df, paths.results_root / "figures" / "ablation_deltas.png")
+        logger.info("Ablation summary saved to %s", root_out / "ablation_summary.csv")
+
+
+def run_benchmark_cli() -> None:
+    parser = argparse.ArgumentParser(description="Run unified optical flow benchmark suite.")
+    _add_path_args(parser)
+    parser.add_argument("--config", type=Path, default=Path("configs/benchmark_full.yaml"))
+    parser.add_argument("--datasets-config", type=Path, default=Path("configs/datasets.yaml"))
+    parser.add_argument("--run-id", type=str, default=None)
+    parser.add_argument("--only-methods", nargs="+", default=None)
+    parser.add_argument("--only-datasets", nargs="+", default=None)
+    parser.add_argument("--max-samples", type=int, default=None)
+    parser.add_argument("--strict", action="store_true", help="Fail instead of skipping missing weights.")
+    args = parser.parse_args()
+    configure_logging("INFO")
+
+    paths = resolve_paths(
+        args.project_root,
+        data_root=args.data_root,
+        weights_root=args.weights_root,
+        cache_root=args.cache_root,
+        results_root=args.results_root,
+    )
+    out_dir = run_benchmark_suite(
+        args.config,
+        args.datasets_config,
+        paths,
+        project_root=args.project_root,
+        run_id=args.run_id,
+        only_methods=args.only_methods,
+        only_datasets=args.only_datasets,
+        max_samples_override=args.max_samples,
+        skip_missing_weights=(not args.strict),
+    )
+    print(str(out_dir))
+
+
+def generate_report_cli() -> None:
+    parser = argparse.ArgumentParser(description="Generate figures and tables strictly from verified run artifacts.")
+    parser.add_argument("--run-dir", type=Path, required=True)
+    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--training-csv", type=Path, default=None)
+    args = parser.parse_args()
+    configure_logging("INFO")
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+
+    run_dir = args.run_dir
+    out_dir = args.out_dir or (run_dir / "report_assets")
+    tables_dir = out_dir / "tables"
+    figs_dir = out_dir / "figures"
+    tables_dir.mkdir(parents=True, exist_ok=True)
+    figs_dir.mkdir(parents=True, exist_ok=True)
+
+    summary_path = run_dir / "summary_metrics.json"
+    pair_path = run_dir / "per_pair_metrics.csv"
+    if not summary_path.is_file() or not pair_path.is_file():
+        raise FileNotFoundError(
+            f"Run directory '{run_dir}' must contain 'summary_metrics.json' and 'per_pair_metrics.csv'."
+        )
+
+    with summary_path.open("r", encoding="utf-8") as handle:
+        summaries = json.load(handle)["summaries"]
+    per_pair_df = pd.read_csv(pair_path)
+    datasets = sorted(per_pair_df["dataset"].unique().tolist())
+
+    for ds_name in datasets:
+        md = generate_markdown_summary_table(summaries, ds_name)
+        tex = generate_latex_table(
+            summaries, ds_name, caption=f"Optical flow benchmark on {ds_name}", label=f"tab:{ds_name}"
+        )
+        stats_md = generate_paired_stats_table(
+            per_pair_df,
+            ds_name,
+            pairs=[
+                ("hybrid_dis_cnn", "dis_medium"),
+                ("raft_large_zs", "pwc_net"),
+            ],
+        )
+        (tables_dir / f"{ds_name}_summary.md").write_text(md + "\n\n" + stats_md + "\n", encoding="utf-8")
+        (tables_dir / f"{ds_name}_summary.tex").write_text(tex, encoding="utf-8")
+
+        plot_pareto_accuracy_vs_fps(summaries, ds_name, figs_dir / f"{ds_name}_pareto.png")
+        if "sintel" in ds_name.lower():
+            cols = [
+                ("epe_noc", "Non-Occ"),
+                ("epe_occ", "Occ"),
+                ("epe_s0_10", "s0–10"),
+                ("epe_s10_40", "s10–40"),
+                ("epe_s40_plus", "s40+"),
+                ("epe_d0_10", "Boundary d0–10"),
+            ]
+            ylabel = "Mean EPE (px)"
+        else:
+            cols = [
+                ("fl_all", "Fl-all"),
+                ("fl_noc", "Fl-noc"),
+                ("fl_occ", "Fl-occ"),
+                ("fl_bg", "Fl-bg"),
+                ("fl_fg", "Fl-fg"),
+            ]
+            ylabel = "Mean Outlier Rate (%)"
+        try:
+            plot_regime_breakdown(
+                per_pair_df, ds_name, cols, figs_dir / f"{ds_name}_breakdown.png", ylabel=ylabel
+            )
+        except ValueError:
+            logger.warning("Skipping breakdown plot for %s (no populated columns).", ds_name)
+
+    if args.training_csv is not None and args.training_csv.is_file():
+        plot_training_curves(args.training_csv, figs_dir / "hybrid_training_curves.png")
+
+    logger.info("Report assets written to %s", out_dir)

@@ -1,0 +1,104 @@
+base_config: configs/train_hybrid.yaml
+output_subdir: ablations_hybrid
+
+# Structured single-axis ablations for the Hybrid DIS + CNN refinement study.
+runs:
+  - id: hybrid_v0_minimal
+    description: "I1 + W(I2, f0) + f0 with plain Charbonnier EPE"
+    overrides:
+      model:
+        use_photometric_residual: false
+        use_edge_cue: false
+        use_fb_consistency: false
+        use_confidence_gate: false
+        use_uncertainty_head: false
+        num_iterations: 1
+      loss:
+        boundary_weight: 0.0
+        smoothness_weight: 0.0
+
+  - id: hybrid_v1_residual
+    description: "v0 + photometric warp residual (I1 - W(I2, f0))"
+    overrides:
+      model:
+        use_photometric_residual: true
+        use_edge_cue: false
+        use_fb_consistency: false
+        use_confidence_gate: false
+        use_uncertainty_head: false
+        num_iterations: 1
+      loss:
+        boundary_weight: 0.0
+        smoothness_weight: 0.0
+
+  - id: hybrid_v2_edges_fb
+    description: "v1 + Sobel edge magnitude + forward-backward consistency cue"
+    overrides:
+      model:
+        use_photometric_residual: true
+        use_edge_cue: true
+        use_fb_consistency: true
+        use_confidence_gate: false
+        use_uncertainty_head: false
+        num_iterations: 1
+      loss:
+        boundary_weight: 0.0
+        smoothness_weight: 0.0
+
+  - id: hybrid_v3_gated
+    description: "v2 + learned confidence gate alpha in (0, 1)"
+    overrides:
+      model:
+        use_photometric_residual: true
+        use_edge_cue: true
+        use_fb_consistency: true
+        use_confidence_gate: true
+        use_uncertainty_head: false
+        num_iterations: 1
+      loss:
+        boundary_weight: 0.0
+        smoothness_weight: 0.0
+
+  - id: hybrid_v4_boundary_loss
+    description: "v3 + motion-boundary weighted EPE + edge-aware smoothness loss"
+    overrides:
+      model:
+        use_photometric_residual: true
+        use_edge_cue: true
+        use_fb_consistency: true
+        use_confidence_gate: true
+        use_uncertainty_head: false
+        num_iterations: 1
+      loss:
+        boundary_weight: 2.0
+        smoothness_weight: 0.02
+
+  - id: hybrid_v5_cascade2
+    description: "v4 + 2-iteration cascaded shared-weight warping"
+    overrides:
+      model:
+        use_photometric_residual: true
+        use_edge_cue: true
+        use_fb_consistency: true
+        use_confidence_gate: true
+        use_uncertainty_head: false
+        num_iterations: 2
+      loss:
+        boundary_weight: 2.0
+        smoothness_weight: 0.02
+        aux_weights: [0.5, 1.0]
+
+  - id: hybrid_v6_uncertainty
+    description: "v4 + heteroscedastic log-variance uncertainty head"
+    overrides:
+      model:
+        use_photometric_residual: true
+        use_edge_cue: true
+        use_fb_consistency: true
+        use_confidence_gate: true
+        use_uncertainty_head: true
+        num_iterations: 1
+      loss:
+        boundary_weight: 2.0
+        smoothness_weight: 0.02
+        uncertainty_weight: 0.05

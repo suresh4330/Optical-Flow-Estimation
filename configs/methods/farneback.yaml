@@ -1,0 +1,27 @@
+name: farneback
+family: classical
+params:
+  pyr_scale: 0.5
+  levels: 5
+  winsize: 21
+  iterations: 5
+  poly_n: 7
+  poly_sigma: 1.5
+  flags: 0
+variants:
+  default:
+    pyr_scale: 0.5
+    levels: 3
+    winsize: 15
+    iterations: 3
+    poly_n: 5
+    poly_sigma: 1.2
+    flags: 0
+  large_motion:
+    pyr_scale: 0.5
+    levels: 5
+    winsize: 21
+    iterations: 5
+    poly_n: 7
+    poly_sigma: 1.5
+    flags: 0

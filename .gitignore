@@ -1,0 +1,60 @@
+# Python / packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+/dist/
+/build/
+/.venv/
+/venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment & local overrides
+.env
+configs/local.yaml
+
+# Datasets, optical flow binaries, and caches (NEVER commit)
+# Leading slashes anchor directories at repo root so `src/flowbench/data/` stays tracked!
+/data/
+/datasets/
+/cache/
+/dis_cache/
+*.flo
+*.pfm
+*.ppm
+*.pgm
+*.avi
+*.mp4
+*.mkv
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+
+# Pretrained weights & training checkpoints (NEVER commit)
+/weights/
+/checkpoints/
+*.pth
+*.pt
+*.pytorch
+*.safetensors
+*.onnx
+*.ckpt
+
+# Raw benchmark artifacts (keep lightweight summaries/figures only after real runs)
+results/raw/
+results/runs/
+results/tmp/
+*.parquet
+*.npy
+*.npz
+
+# Notebooks & IDE
+.ipynb_checkpoints/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

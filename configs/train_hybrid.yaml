@@ -1,0 +1,63 @@
+experiment_name: hybrid_dis_cnn_flying_chairs
+seed: 42
+deterministic: true
+device: auto
+precision: fp16                  # FP16 AMP tuned for NVIDIA T4 Turing Tensor Cores
+
+dataset:
+  name: flying_chairs
+  use_dis_cache: true
+  cache_tag: dis_medium
+  max_train_samples: null        # Optional cap for quick debug runs
+  max_val_samples: null
+
+model:
+  dis_preset: MEDIUM
+  base_channels: 32
+  depth: 4
+  flow_norm_scale: 20.0
+  padding_multiple: 16
+  use_warped_image: true
+  use_photometric_residual: true
+  use_edge_cue: true
+  use_fb_consistency: true
+  fb_error_scale: 5.0
+  use_confidence_gate: true
+  use_uncertainty_head: false
+  num_iterations: 1
+
+loss:
+  charbonnier_eps: 0.01
+  charbonnier_q: 0.4
+  boundary_weight: 2.0
+  boundary_grad_thresh: 1.5
+  smoothness_weight: 0.02
+  smoothness_edge_beta: 10.0
+  uncertainty_weight: 0.05
+  aux_weights: []
+
+augmentations:
+  crop_size: [368, 496]
+  hflip_prob: 0.5
+  vflip_prob: 0.1
+  scale_range: [0.85, 1.15]
+  scale_prob: 0.5
+  color_jitter_prob: 0.5
+  brightness: 0.15
+  contrast: 0.15
+  saturation: 0.1
+
+training:
+  epochs: 40
+  batch_size: 8                  # Fits comfortably on Colab T4 (16 GB VRAM) with FP16 AMP
+  val_batch_size: 4
+  num_workers: 2
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  scheduler: onecycle            # onecycle | cosine
+  warmup_pct: 0.08
+  grad_clip_norm: 1.0
+  val_every_epochs: 1
+  early_stopping_patience: 10
+  save_every_epochs: 1
+  resume_from: null

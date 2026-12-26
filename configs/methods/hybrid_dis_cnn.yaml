@@ -1,0 +1,29 @@
+name: hybrid_dis_cnn
+family: hybrid
+params:
+  dis_preset: MEDIUM
+  base_channels: 32
+  depth: 4                       # 4 scales -> 1/8 bottleneck
+  flow_norm_scale: 20.0
+  padding_multiple: 16
+  # Physics-informed ablation switches
+  use_warped_image: true
+  use_photometric_residual: true
+  use_edge_cue: true
+  use_fb_consistency: true
+  fb_error_scale: 5.0
+  use_confidence_gate: true
+  use_uncertainty_head: false
+  num_iterations: 1              # Set 2 for cascaded shared-weight warping refinement
+  checkpoint_filename: null      # Resolved inside FLOW_WEIGHTS_DIR
+  checkpoint_sha256: null
+  trained_on: "FlyingChairs (train split)"
+  loss:
+    charbonnier_eps: 0.01
+    charbonnier_q: 0.4
+    boundary_weight: 2.0
+    boundary_grad_thresh: 1.5
+    smoothness_weight: 0.02
+    smoothness_edge_beta: 10.0
+    uncertainty_weight: 0.05
+    aux_weights: []              # Optional intermediate iteration weights, e.g. [0.5, 1.0]
