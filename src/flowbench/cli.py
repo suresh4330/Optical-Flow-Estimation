@@ -125,6 +125,15 @@ def prepare_flying_chairs_cli() -> None:
         help="Resume an interrupted FlyingChairs.zip download via HTTP Range before verification.",
     )
     parser.add_argument("--zip-url", type=str, default=OFFICIAL_FLYING_CHAIRS_ZIP_URL)
+    parser.add_argument("--max-retries", type=int, default=30, help="Maximum retry attempts on transient drops.")
+    parser.add_argument("--backoff-s", type=float, default=2.0, help="Initial retry backoff in seconds.")
+    parser.add_argument(
+        "--max-backoff-s",
+        type=float,
+        default=60.0,
+        help="Maximum exponential retry backoff delay in seconds.",
+    )
+    parser.add_argument("--timeout-s", type=int, default=120, help="Socket read timeout in seconds.")
     parser.add_argument("--expected-pairs", type=int, default=EXPECTED_FLYING_CHAIRS_PAIRS)
     parser.add_argument("--check-ready-only", action="store_true")
     parser.add_argument("--verify-integrity-only", action="store_true")
@@ -151,6 +160,11 @@ def prepare_flying_chairs_cli() -> None:
             args.zip_url,
             args.zip_path,
             use_part_suffix=False,
+            timeout_s=args.timeout_s,
+            max_retries=args.max_retries,
+            backoff_s=args.backoff_s,
+            max_backoff_s=args.max_backoff_s,
+            allow_restart_on_200=False,
             check_free_space=(not args.no_space_check),
         )
         logger.info("Download status: %s", json.dumps(dl_report))
