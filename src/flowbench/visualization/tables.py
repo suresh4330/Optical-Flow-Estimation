@@ -23,42 +23,70 @@ def _fmt_stat(stat_dict: dict[str, float] | None, decimals: int = 3) -> str:
 def generate_markdown_summary_table(
     summaries: list[dict[str, Any]],
     dataset_name: str,
+    *,
+    skipped: list[dict[str, str]] | None = None,
+    run_status: str | None = None,
+    evaluation_note: str | None = None,
 ) -> str:
-    """Build a Markdown comparison table with device, domain, and efficiency columns."""
+    """Build a Markdown comparison table with device, domain, disclosure notes, and skipped items."""
+    parts: list[str] = []
+    if run_status and run_status != "completed":
+        parts.append(f"> **Run Status:** `{run_status}` — some requested methods or datasets did not execute.\n")
+    if evaluation_note:
+        parts.append(f"> **Evaluation Note:** {evaluation_note}\n")
+
     rows = [s for s in summaries if s.get("dataset") == dataset_name]
     if not rows:
-        return f"_No verified results recorded for `{dataset_name}` yet (`PENDING`)._\n"
+        parts.append(f"_No verified results recorded for `{dataset_name}` yet (`PENDING`)._\n")
+    else:
+        table_rows = []
+        for s in rows:
+            meta = s["metadata"]
+            m = s["metrics"]
+            zs = meta.get("is_zero_shot")
+            domain = "N/A (classical)" if zs is None else ("zero-shot" if zs else "in-domain")
+            params_m = f"{meta.get('total_params', 0) / 1e6:.2f}M" if meta.get("total_params", 0) > 0 else "0"
+            fps_e2e = s.get("fps_e2e_median", float("nan"))
+            fps_core = s.get("fps_core_median", float("nan"))
+            rss_delta = s.get("rss_delta_mb")
+            row: dict[str, Any] = {
+                "Method": s.get("method_label", meta["name"]),
+                "Family": meta["family"],
+                "Device": meta["device"],
+                "Eval Domain": domain,
+                "Params": params_m,
+                "AEPE (px)": _fmt_stat(m.get("aepe")),
+                "AAE (deg)": _fmt_stat(m.get("aae_deg"), 2),
+                "Fl-all (%)": _fmt_stat(m.get("fl_all"), 2),
+                "Acc<1px (%)": _fmt_stat(m.get("acc_1px_pct"), 1),
+                "Acc<3px (%)": _fmt_stat(m.get("acc_3px_pct"), 1),
+                "Acc<5px (%)": _fmt_stat(m.get("acc_5px_pct"), 1),
+                "Core FPS (med)": f"{fps_core:.2f}" if np.isfinite(fps_core) else "N/A",
+                "E2E FPS (med)": f"{fps_e2e:.2f}" if np.isfinite(fps_e2e) else "N/A",
+                "VRAM (MiB)": f"{s['peak_vram_mb']:.0f}" if s.get("peak_vram_mb") else "—",
+                "RSS Δ (MiB)": f"{rss_delta:.1f}" if rss_delta is not None and np.isfinite(rss_delta) else "—",
+            }
+            table_rows.append(row)
+        parts.append(pd.DataFrame(table_rows).to_markdown(index=False))
 
-    table_rows = []
-    for s in rows:
-        meta = s["metadata"]
-        m = s["metrics"]
-        zs = meta.get("is_zero_shot")
-        domain = "N/A (classical)" if zs is None else ("zero-shot" if zs else "in-domain")
-        params_m = f"{meta.get('total_params', 0) / 1e6:.2f}M" if meta.get("total_params", 0) > 0 else "0"
-        fps_e2e = s.get("fps_e2e_median", float("nan"))
-        fps_core = s.get("fps_core_median", float("nan"))
-        rss_delta = s.get("rss_delta_mb")
-        row: dict[str, Any] = {
-            "Method": s.get("method_label", meta["name"]),
-            "Family": meta["family"],
-            "Device": meta["device"],
-            "Eval Domain": domain,
-            "Params": params_m,
-            "AEPE (px)": _fmt_stat(m.get("aepe")),
-            "AAE (deg)": _fmt_stat(m.get("aae_deg"), 2),
-            "Fl-all (%)": _fmt_stat(m.get("fl_all"), 2),
-            "Acc<1px (%)": _fmt_stat(m.get("acc_1px_pct"), 1),
-            "Acc<3px (%)": _fmt_stat(m.get("acc_3px_pct"), 1),
-            "Acc<5px (%)": _fmt_stat(m.get("acc_5px_pct"), 1),
-            "Core FPS (med)": f"{fps_core:.2f}" if np.isfinite(fps_core) else "N/A",
-            "E2E FPS (med)": f"{fps_e2e:.2f}" if np.isfinite(fps_e2e) else "N/A",
-            "VRAM (MiB)": f"{s['peak_vram_mb']:.0f}" if s.get("peak_vram_mb") else "—",
-            "RSS Δ (MiB)": f"{rss_delta:.1f}" if rss_delta is not None and np.isfinite(rss_delta) else "—",
-        }
-        table_rows.append(row)
+    ds_skipped = [
+        item for item in (skipped or []) if item.get("dataset") in (dataset_name, "<all>", None)
+    ]
+    if ds_skipped:
+        skip_df = pd.DataFrame(
+            [
+                {
+                    "Skipped Method": item.get("method", "unknown"),
+                    "Dataset": item.get("dataset", dataset_name),
+                    "Status": "NOT EXECUTED",
+                    "Reason": item.get("reason", ""),
+                }
+                for item in ds_skipped
+            ]
+        )
+        parts.append("\n### Missing / Skipped Methods & Datasets (Not Executed)\n\n" + skip_df.to_markdown(index=False))
 
-    return pd.DataFrame(table_rows).to_markdown(index=False)
+    return "\n".join(parts)
 
 
 def generate_latex_table(

@@ -26,9 +26,9 @@ def _weights_training_domain(variant: str, weights_name: str | None) -> str | No
         return None
     upper = weights_name.upper()
     if upper in ("C_T_V2", "C_T_V1"):
-        return "FlyingChairs + FlyingThings3D (zero-shot on Sintel/KITTI)"
+        return "FlyingChairs + FlyingThings3D"
     if upper in ("DEFAULT", "C_T_SKHT_V2", "C_T_SKHT_V1", "C_T_SKHT_K_V2", "C_T_SKHT_K_V1"):
-        return "FlyingChairs + FlyingThings3D + Sintel + KITTI + HD1K (in-domain on Sintel/KITTI)"
+        return "FlyingChairs + FlyingThings3D + Sintel + KITTI + HD1K"
     return f"torchvision {variant}:{weights_name}"
 
 

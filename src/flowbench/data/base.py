@@ -53,6 +53,8 @@ def build_dataset(
     *,
     split: str = "all",
     max_samples: int | None = None,
+    start_index: int = 0,
+    exclude_sample_ids: set[str] | list[str] | tuple[str, ...] | None = None,
 ) -> BaseFlowDataset:
     """Instantiate a dataset adapter from `configs/datasets.yaml`."""
     from flowbench.data.flying_chairs import FlyingChairsDataset
@@ -90,6 +92,8 @@ def build_dataset(
             split=split,
             train_label=int(cfg.get("train_label", 1)),
             val_label=int(cfg.get("val_label", 2)),
+            start_index=start_index,
             max_samples=max_samples,
+            exclude_sample_ids=exclude_sample_ids,
         )
     raise ConfigValidationError(f"No dataset adapter implemented for '{name}'.")

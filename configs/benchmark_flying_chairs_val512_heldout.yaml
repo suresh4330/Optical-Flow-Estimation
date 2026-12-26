@@ -1,0 +1,67 @@
+experiment_name: flying_chairs_val512_heldout
+seed: 42
+deterministic: true
+device: auto
+precision: fp32
+
+profiling:
+  n_warmup: 5
+  n_repeats: 1
+  compute_photometric: true
+  compute_fb_consistency: false
+
+datasets:
+  - name: flying_chairs
+    split: val
+    # Official FlyingChairs val split has 640 pairs sorted ascending by sample ID.
+    # pilot_2048 used --max-val-samples 128 (indices 0..127) for model selection.
+    # Evaluating indices 128..639 gives the exact 512 remaining validation samples
+    # held out from pilot_2048 checkpoint selection (zero overlap with pilot val).
+    start_index: 128
+    max_samples: 512
+    evaluation_note: >-
+      Held-out 512 official FlyingChairs validation pairs (indices 128..639),
+      excluding indices 0..127 used by pilot_2048 model selection.
+      Note: Hybrid pilot_2048 is in-domain (trained on 2,048 train pairs, val indices 128..639 unseen).
+      Upstream RAFT C_T_V2 and PWC-Net pretraining used FlyingChairs and may overlap val indices.
+
+methods:
+  - label: farneback_default
+    config: configs/methods/farneback.yaml
+    variant: default
+    device: cpu
+  - label: farneback_tuned
+    config: configs/methods/farneback.yaml
+    variant: large_motion
+    device: cpu
+  - label: dis_fast
+    config: configs/methods/dis.yaml
+    variant: fast
+    device: cpu
+  - label: dis_medium
+    config: configs/methods/dis.yaml
+    variant: medium
+    device: cpu
+  - label: raft_small_ct
+    config: configs/methods/raft.yaml
+    variant: raft_small_zero_shot
+    device: auto
+  - label: raft_large_ct
+    config: configs/methods/raft.yaml
+    variant: raft_large_zero_shot
+    device: auto
+  - label: hybrid_pilot_2048
+    config: configs/methods/hybrid_dis_cnn.yaml
+    device: auto
+    overrides:
+      checkpoint_filename: hybrid_runs/pilot_2048/best.pt
+      use_checkpoint_config: true
+      allow_random_init: false
+      trained_on: "FlyingChairs (2,048 train subset, 3 epochs; val indices 0..127 used for model selection)"
+  - label: pwc_net
+    config: configs/methods/pwc_net.yaml
+    device: auto
+    overrides:
+      # Never randomly initialized or silently downloaded; skipped explicitly unless verified checkpoint exists.
+      allow_download: false
+      allow_random_init: false

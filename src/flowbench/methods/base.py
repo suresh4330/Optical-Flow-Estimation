@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,10 +39,13 @@ class EstimatorMetadata:
         if not self.trained_on:
             return None
         ds = dataset_name.lower()
-        tr = self.trained_on.lower()
+        # Strip parenthetical notes so remarks like "(zero-shot on Sintel)" never trigger false overlap.
+        tr = re.sub(r"\([^)]*\)", "", self.trained_on).lower()
         if "sintel" in ds and "sintel" in tr:
             return False
         if "kitti" in ds and "kitti" in tr:
+            return False
+        if "chairs" in ds and "chairs" in tr:
             return False
         return True
 

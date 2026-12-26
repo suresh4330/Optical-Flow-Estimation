@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from datetime import datetime, timezone
@@ -14,6 +15,7 @@ from tqdm import tqdm
 
 from flowbench.config import PathsConfig, deep_merge, load_yaml
 from flowbench.data.base import BaseFlowDataset, build_dataset
+from flowbench.data.flying_chairs import load_sample_ids_file
 from flowbench.device import get_cuda_peak_memory_mb, get_process_rss_mb, reset_cuda_peak_memory
 from flowbench.evaluation.metrics import evaluate_flow_pair
 from flowbench.evaluation.photometric import compute_warped_photometric_metrics
@@ -169,6 +171,18 @@ def _summarize_pair_df(
     }
 
 
+def _compute_run_status(num_summaries: int, num_skipped: int) -> str:
+    if num_summaries == 0:
+        return "incomplete_no_results"
+    if num_skipped > 0:
+        return "completed_with_skips"
+    return "completed"
+
+
+def _sample_ids_sha256(sample_ids: list[str]) -> str:
+    return hashlib.sha256("\n".join(sample_ids).encode("utf-8")).hexdigest()
+
+
 def run_benchmark_suite(
     benchmark_cfg_path: str | Path,
     datasets_cfg_path: str | Path,
@@ -205,7 +219,13 @@ def run_benchmark_suite(
             "global_param_overrides": global_param_overrides or {},
         },
         seed=seed,
-        extra={"datasets": [], "skipped": [], "status": "running"},
+        extra={
+            "datasets": [],
+            "skipped": [],
+            "evaluation_notes": {},
+            "sample_id_alignment": {},
+            "status": "running",
+        },
     )
     save_run_manifest(manifest, out_dir / "run_manifest.json")
 
@@ -214,6 +234,8 @@ def run_benchmark_suite(
     summaries: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
     ds_manifests: list[dict[str, Any]] = []
+    eval_notes: dict[str, str] = {}
+    alignment_report: dict[str, dict[str, Any]] = {}
 
     datasets_spec = bench_cfg.get("datasets") or []
     methods_spec = bench_cfg.get("methods") or []
@@ -222,18 +244,33 @@ def run_benchmark_suite(
         ds_name = str(ds_entry["name"])
         if only_datasets and ds_name not in only_datasets:
             continue
+        if ds_entry.get("evaluation_note"):
+            eval_notes[ds_name] = str(ds_entry["evaluation_note"])
+
         max_n = (
             max_samples_override
             if max_samples_override is not None
             else ds_entry.get("max_samples")
         )
+        start_idx = int(ds_entry.get("start_index", 0))
+        exclude_ids: list[str] | None = None
+        if ds_entry.get("exclude_sample_ids"):
+            exclude_ids = [str(x) for x in ds_entry["exclude_sample_ids"]]
+        elif ds_entry.get("exclude_sample_ids_file"):
+            excl_path = Path(str(ds_entry["exclude_sample_ids_file"]))
+            if not excl_path.is_absolute():
+                excl_path = Path(project_root) / excl_path
+            exclude_ids = load_sample_ids_file(excl_path)
+
         try:
             dataset = build_dataset(
                 ds_name,
                 paths.data_root,
                 ds_cfg,
                 split=str(ds_entry.get("split", "all")),
+                start_index=start_idx,
                 max_samples=int(max_n) if max_n is not None else None,
+                exclude_sample_ids=exclude_ids,
             )
         except Exception as exc:
             if skip_missing_weights:
@@ -242,6 +279,11 @@ def run_benchmark_suite(
                 continue
             raise
         ds_manifests.append(dataset.manifest_summary())
+
+        ref_ids: list[str] | None = None
+        ref_method: str | None = None
+        aligned_ok = True
+        per_method_counts: dict[str, int] = {}
 
         for m_entry in methods_spec:
             label = str(m_entry["label"])
@@ -282,20 +324,101 @@ def run_benchmark_suite(
                 compute_photometric=bool(prof.get("compute_photometric", True)),
                 compute_fb_consistency=bool(prof.get("compute_fb_consistency", False)),
             )
+            curr_ids = df_pair["sample_id"].astype(str).tolist()
+            per_method_counts[label] = len(curr_ids)
+            if ref_ids is None:
+                ref_ids = curr_ids
+                ref_method = label
+            elif curr_ids != ref_ids:
+                aligned_ok = False
+                logger.error(
+                    "Sample-ID alignment mismatch on '%s': '%s' (%d pairs) != '%s' (%d pairs).",
+                    ds_name,
+                    label,
+                    len(curr_ids),
+                    ref_method,
+                    len(ref_ids),
+                )
+
             summary["method_label"] = label
+            summary["sample_ids_sha256"] = _sample_ids_sha256(curr_ids)
             all_dfs.append(df_pair)
             summaries.append(summary)
 
             # Incremental persistence survives Colab disconnects.
             combined = pd.concat(all_dfs, ignore_index=True)
             combined.to_csv(out_dir / "per_pair_metrics.csv", index=False)
+            live_status = _compute_run_status(len(summaries), len(skipped))
             with (out_dir / "summary_metrics.json").open("w", encoding="utf-8") as handle:
-                json.dump({"summaries": summaries, "skipped": skipped}, handle, indent=2, default=str)
+                json.dump(
+                    {
+                        "status": live_status,
+                        "summaries": summaries,
+                        "skipped": skipped,
+                        "evaluation_notes": eval_notes,
+                        "sample_id_alignment": alignment_report,
+                    },
+                    handle,
+                    indent=2,
+                    default=str,
+                )
 
-            manifest["extra"] = {"datasets": ds_manifests, "skipped": skipped, "status": "running"}
+            manifest["extra"] = {
+                "datasets": ds_manifests,
+                "skipped": skipped,
+                "evaluation_notes": eval_notes,
+                "sample_id_alignment": alignment_report,
+                "status": "running",
+            }
             save_run_manifest(manifest, out_dir / "run_manifest.json")
 
-    manifest["extra"] = {"datasets": ds_manifests, "skipped": skipped, "status": "completed"}
+        if ref_ids is not None:
+            alignment_report[ds_name] = {
+                "aligned": aligned_ok,
+                "num_samples": len(ref_ids),
+                "first_sample_id": ref_ids[0] if ref_ids else None,
+                "last_sample_id": ref_ids[-1] if ref_ids else None,
+                "sample_ids_sha256": _sample_ids_sha256(ref_ids),
+                "per_method_counts": per_method_counts,
+            }
+
+    final_status = _compute_run_status(len(summaries), len(skipped))
+    # Persist final summary JSON even when everything was skipped (so status is never ambiguous).
+    with (out_dir / "summary_metrics.json").open("w", encoding="utf-8") as handle:
+        json.dump(
+            {
+                "status": final_status,
+                "summaries": summaries,
+                "skipped": skipped,
+                "evaluation_notes": eval_notes,
+                "sample_id_alignment": alignment_report,
+            },
+            handle,
+            indent=2,
+            default=str,
+        )
+
+    manifest["extra"] = {
+        "datasets": ds_manifests,
+        "skipped": skipped,
+        "evaluation_notes": eval_notes,
+        "sample_id_alignment": alignment_report,
+        "status": final_status,
+        "completed_count": len(summaries),
+        "skipped_count": len(skipped),
+    }
     save_run_manifest(manifest, out_dir / "run_manifest.json")
+
+    if skipped:
+        logger.warning(
+            "Benchmark finished with status='%s' (%d completed, %d skipped):",
+            final_status,
+            len(summaries),
+            len(skipped),
+        )
+        for item in skipped:
+            logger.warning("  SKIPPED [%s @ %s]: %s", item["method"], item["dataset"], item["reason"])
+    else:
+        logger.info("Benchmark finished with status='%s' (%d completed, 0 skipped).", final_status, len(summaries))
     logger.info("Benchmark artifacts saved under %s", out_dir)
     return out_dir

@@ -380,11 +380,23 @@ def generate_report_cli() -> None:
         )
 
     with summary_path.open("r", encoding="utf-8") as handle:
-        summaries = json.load(handle)["summaries"]
+        summary_payload = json.load(handle)
+    summaries = summary_payload["summaries"]
+    skipped = summary_payload.get("skipped", [])
+    run_status = summary_payload.get("status")
+    eval_notes = summary_payload.get("evaluation_notes", {})
+
     per_pair_df = pd.read_csv(pair_path)
     datasets = sorted(per_pair_df["dataset"].unique().tolist())
 
     paired_comparisons = [
+        ("hybrid_pilot_2048", "dis_medium"),
+        ("hybrid_pilot_2048", "dis_fast"),
+        ("hybrid_pilot_2048", "farneback_tuned"),
+        ("raft_large_ct", "hybrid_pilot_2048"),
+        ("raft_small_ct", "hybrid_pilot_2048"),
+        ("raft_large_ct", "pwc_net"),
+        ("raft_large_ct", "dis_medium"),
         ("hybrid_dis_cnn", "dis_medium"),
         ("hybrid_dis_cnn", "dis_fast"),
         ("raft_large_zs", "pwc_net"),
@@ -393,7 +405,13 @@ def generate_report_cli() -> None:
     ]
 
     for ds_name in datasets:
-        md = generate_markdown_summary_table(summaries, ds_name)
+        md = generate_markdown_summary_table(
+            summaries,
+            ds_name,
+            skipped=skipped,
+            run_status=run_status,
+            evaluation_note=eval_notes.get(ds_name),
+        )
         tex = generate_latex_table(
             summaries, ds_name, caption=f"Optical flow benchmark on {ds_name}", label=f"tab:{ds_name}"
         )

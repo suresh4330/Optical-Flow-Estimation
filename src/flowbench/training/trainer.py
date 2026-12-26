@@ -317,6 +317,21 @@ def _resolve_cache_dir(
     return cand_cache
 
 
+def _safe_scheduler_step(
+    scheduler: Any,
+    *,
+    optimizer_stepped: bool,
+) -> bool:
+    """Advance LR scheduler only after a real optimizer step (safe for FP16 AMP overflow)."""
+    if scheduler is None or not optimizer_stepped:
+        return False
+    if isinstance(scheduler, torch.optim.lr_scheduler.OneCycleLR):
+        if getattr(scheduler, "last_epoch", 0) >= getattr(scheduler, "total_steps", float("inf")):
+            return False
+    scheduler.step()
+    return True
+
+
 def train_hybrid_model(
     cfg: dict[str, Any],
     paths: PathsConfig,
@@ -520,6 +535,8 @@ def train_hybrid_model(
         model.train()
         loss_totals = {"loss_total": 0.0, "loss_flow": 0.0, "loss_smooth": 0.0, "loss_uncertainty": 0.0}
         n_steps = 0
+        amp_skipped_steps = 0
+        epoch_opt_steps = 0
 
         for batch in tqdm(train_loader, desc=f"Epoch {epoch}/{epochs}", leave=False):
             img1 = batch["img1"].to(device, non_blocking=(device.type == "cuda"))
@@ -538,31 +555,41 @@ def train_hybrid_model(
                 raise RuntimeError(f"Non-finite training loss encountered at epoch {epoch}: {breakdown}")
 
             if scaler is not None and use_amp:
+                scale_before = scaler.get_scale()
                 scaler.scale(loss).backward()
                 if grad_clip > 0.0:
                     scaler.unscale_(optimizer)
                     torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
                 scaler.step(optimizer)
                 scaler.update()
+                scale_after = scaler.get_scale()
+                # GradScaler decreases scale strictly when inf/NaN caused optimizer.step() to be skipped.
+                optimizer_stepped = scale_after >= scale_before
+                if not optimizer_stepped:
+                    amp_skipped_steps += 1
             else:
                 loss.backward()
                 if grad_clip > 0.0:
                     torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
                 optimizer.step()
+                optimizer_stepped = True
 
-            if step_per_batch and scheduler is not None:
-                scheduler.step()
+            if optimizer_stepped:
+                epoch_opt_steps += 1
+            if step_per_batch:
+                _safe_scheduler_step(scheduler, optimizer_stepped=optimizer_stepped)
 
             for k in loss_totals:
                 loss_totals[k] += breakdown[k]
             n_steps += 1
 
-        if not step_per_batch and scheduler is not None:
-            scheduler.step()
+        if not step_per_batch:
+            _safe_scheduler_step(scheduler, optimizer_stepped=(epoch_opt_steps > 0))
 
         row: dict[str, Any] = {
             "epoch": epoch,
             "lr": float(optimizer.param_groups[0]["lr"]),
+            "amp_skipped_steps": amp_skipped_steps,
             **{f"train_{k}": v / max(n_steps, 1) for k, v in loss_totals.items()},
         }
 
@@ -582,7 +609,7 @@ def train_hybrid_model(
                     cfg=cfg,
                 )
             logger.info(
-                "Epoch %d/%d | train_loss=%.4f | val_aepe=%.4f | dis=%.4f (%+.4f) | fl=%.2f%% | acc1=%.1f%%",
+                "Epoch %d/%d | train_loss=%.4f | val_aepe=%.4f | dis=%.4f (%+.4f) | fl=%.2f%% | acc1=%.1f%% | amp_skip=%d",
                 epoch,
                 epochs,
                 row["train_loss_total"],
@@ -591,6 +618,7 @@ def train_hybrid_model(
                 val_metrics["val_delta_vs_dis"],
                 val_metrics["val_fl_all"],
                 val_metrics["val_acc_1px_pct"],
+                amp_skipped_steps,
             )
         else:
             should_stop = False

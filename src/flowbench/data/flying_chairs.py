@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,8 +26,22 @@ class _ChairsEntry:
     flo_path: Path
 
 
+def load_sample_ids_file(path: str | Path) -> list[str]:
+    """Read newline-delimited sample IDs (ignoring blank lines and `#` comments)."""
+    id_path = Path(path)
+    if not id_path.is_file():
+        raise DatasetFormatError(f"Sample ID exclusion file not found: {id_path}")
+    ids: list[str] = []
+    with id_path.open("r", encoding="utf-8") as handle:
+        for raw_line in handle:
+            line = raw_line.strip()
+            if line and not line.startswith("#"):
+                ids.append(line)
+    return ids
+
+
 class FlyingChairsDataset(BaseFlowDataset):
-    """Lazy FlyingChairs loader supporting official `1=train, 2=val` split file."""
+    """Lazy FlyingChairs loader supporting official `1=train, 2=val` split and deterministic slicing."""
 
     name = "flying_chairs"
 
@@ -38,14 +53,22 @@ class FlyingChairsDataset(BaseFlowDataset):
         split: str = "train",
         train_label: int = 1,
         val_label: int = 2,
+        start_index: int = 0,
         max_samples: int | None = None,
+        exclude_sample_ids: set[str] | list[str] | tuple[str, ...] | None = None,
     ) -> None:
         if split not in ("train", "val", "all"):
             raise DatasetFormatError(
                 f"FlyingChairs split must be 'train', 'val', or 'all', got '{split}'."
             )
+        if start_index < 0:
+            raise DatasetFormatError(f"start_index must be >= 0, got {start_index}.")
+        if max_samples is not None and max_samples < 0:
+            raise DatasetFormatError(f"max_samples must be >= 0, got {max_samples}.")
+
         self.root = Path(root)
         self.split = split
+        self.start_index = int(start_index)
         if split_file is not None:
             self.split_file: Path | None = Path(split_file)
         else:
@@ -119,13 +142,33 @@ class FlyingChairsDataset(BaseFlowDataset):
                 )
             )
 
-        if not entries:
-            raise DatasetFormatError(
-                f"No FlyingChairs entries matched split='{split}' under {self.root}."
-            )
+        self._excluded_count = 0
+        if exclude_sample_ids:
+            excl = set(exclude_sample_ids)
+            before = len(entries)
+            entries = [e for e in entries if e.sample_id not in excl]
+            self._excluded_count = before - len(entries)
+
+        if self.start_index > 0:
+            entries = entries[self.start_index :]
         if max_samples is not None:
             entries = entries[:max_samples]
+
+        if not entries:
+            raise DatasetFormatError(
+                f"No FlyingChairs entries matched split='{split}' "
+                f"(start_index={self.start_index}, excluded={self._excluded_count}) under {self.root}."
+            )
         self._entries = entries
+
+    def sample_ids(self) -> list[str]:
+        """Return exact ordered list of sample IDs in this dataset view."""
+        return [entry.sample_id for entry in self._entries]
+
+    def sample_ids_sha256(self) -> str:
+        """Return deterministic SHA-256 digest of the ordered sample ID list."""
+        payload = "\n".join(self.sample_ids()).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
 
     def __len__(self) -> int:
         return len(self._entries)
@@ -158,7 +201,12 @@ class FlyingChairsDataset(BaseFlowDataset):
             "split": self.split,
             "root": str(self.root),
             "split_file": str(self.split_file) if self.split_file else None,
+            "start_index": self.start_index,
+            "excluded_count": self._excluded_count,
             "num_samples": len(self._entries),
+            "first_sample_id": self._entries[0].sample_id,
+            "last_sample_id": self._entries[-1].sample_id,
+            "sample_ids_sha256": self.sample_ids_sha256(),
             "total_available_pairs": self._total_available,
             "train_split_count": self._train_split_count,
             "val_split_count": self._val_split_count,
