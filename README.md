@@ -61,15 +61,16 @@ Use **fast local Colab SSD** (`/content/datasets`, `/content/cache`) for large r
 
 1. Open [notebooks/01_colab_train_hybrid_dis_cnn.ipynb](notebooks/01_colab_train_hybrid_dis_cnn.ipynb) on a **T4 GPU** runtime.
 2. Mount Drive, clone/pull this repo, install `requirements/colab.txt` (does **not** overwrite Colab's CUDA `torch`/`torchvision`), and run `pip install -e . --no-build-isolation --no-deps`.
-3. Inspect and extract `/content/FlyingChairs.zip` (~30.63 GB) onto local SSD and validate the official split (`22,232` train / `640` val):
+3. Inspect, **resume if interrupted**, **CRC-verify**, and extract `/content/FlyingChairs.zip` (~30.63 GB) onto local SSD and validate the official split (`22,232` train / `640` val):
    ```bash
    python scripts/prepare_flying_chairs.py --zip-path /content/FlyingChairs.zip --inspect-only
    python scripts/prepare_flying_chairs.py \
        --zip-path /content/FlyingChairs.zip \
        --output-dir /content/datasets/FlyingChairs_release \
+       --resume-download \
        --download-split-file
    ```
-   *(`--download-split-file` fetches only the ~45 KB official `FlyingChairs_train_val.txt` if missing inside the ZIP. Pass `--remove-zip-after-verify` only if disk space is tight and verification passed.)*
+   *(`--resume-download` resumes partial archives in-place via HTTP Range without restarting from zero. CRC integrity via `testzip()` runs before extraction. `--download-split-file` fetches only the ~45 KB official `FlyingChairs_train_val.txt` if missing inside the ZIP. Pass `--remove-zip-after-verify` only if disk space is tight and verification passed.)*
 4. Run a quick 1-epoch smoke check (`--epochs 1 --max-train-samples 64 --max-val-samples 16 --no-dis-cache`), optional DIS cache (`scripts/cache_dis_flows.py`), then full training (`scripts/train_hybrid.py --config configs/train_hybrid.yaml --num-workers 2`).
 5. Resume cleanly after any Colab disconnect with `--resume .../last.pt` (restores model, optimizer, scheduler, AMP scaler, early-stopping counters, CSV headers, and RNG states).
 
@@ -85,13 +86,18 @@ Use **fast local Colab SSD** (`/content/datasets`, `/content/cache`) for large r
        --allow-download
    ```
    *(Verify upstream license terms for `network-default.pytorch` before downloading/redistributing. Omit `--allow-download` once weights are cached in Google Drive `TORCH_HOME`.)*
-3. Generate verified Markdown/LaTeX tables, Pareto curves, regime breakdowns, training curves, optional ablation deltas, and paired Wilcoxon tests:
+3. Generate verified Markdown/LaTeX tables (incl. `Params`, `AAE`, `Fl-all`, `Acc<1/3/5px`, `Core/E2E FPS`, `VRAM`, `RSS Δ`, status & skipped disclosures), failure-case analysis tables/CSVs, colorwheel legend, Pareto curves, regime breakdowns, training curves, optional ablation deltas, and paired Wilcoxon tests:
    ```bash
    python scripts/generate_report_assets.py \
        --run-dir "<RUN_DIR>" \
-       --training-csv "<WEIGHTS_DIR>/hybrid_runs/hybrid_dis_cnn_flying_chairs/training_log.csv" \
+       --training-csv "<WEIGHTS_DIR>/hybrid_runs/pilot_2048/training_log.csv" \
        --ablation-csv "<WEIGHTS_DIR>/ablations_hybrid/ablation_summary.csv"
    ```
+
+#### Preliminary Held-Out FlyingChairs Benchmark (`pilot_2048`)
+- `configs/benchmark_flying_chairs_val512_heldout.yaml` — **primary** comparison on official validation indices `128..639` (`512` pairs excluded from `pilot_2048` model selection).
+- `configs/benchmark_flying_chairs_val128_diagnostic.yaml` — **diagnostic/smoke only** on indices `0..127` (**overlaps `pilot_2048` model selection; NOT independent**).
+- `configs/benchmark_flying_chairs_val.yaml` — full `640`-pair official val split (discloses overlap of indices `0..127`).
 
 ---
 
@@ -118,11 +124,12 @@ Use **fast local Colab SSD** (`/content/datasets`, `/content/cache`) for large r
 
 | Dataset | Split / Domain | Status |
 | :--- | :--- | :--- |
-| MPI-Sintel Clean | Full training set (`zero-shot` vs. *in-domain* tagged) | `PENDING (run in Colab T4)` |
-| MPI-Sintel Final | Full training set | `PENDING (run in Colab T4)` |
-| KITTI Flow 2015 | Sparse LiDAR/CAD GT (`Fl-all`, `noc`/`occ`, `bg`/`fg`) | `PENDING (run in Colab T4)` |
-| Hybrid DIS + CNN Training | FlyingChairs official split (`22,232` train / `640` val) | `PENDING (run in Colab T4)` |
-| Hybrid Ablations (`v0`–`v6`) | FlyingChairs official val split (`640` pairs) | `PENDING (run in Colab T4)` |
+| FlyingChairs Pilot (`pilot_2048`) | 2,048 train / 128 val, 3 epochs (T4) | User-reported pilot complete (AEPE `3.5487` vs. DIS `4.1512`; Fl-all `15.04%` vs. `17.31%`); **not a final benchmark** |
+| FlyingChairs Held-Out (`512` pairs) | Official val indices `128..639` (excludes pilot 128) | `PENDING (resume/verify FlyingChairs.zip & run Notebook 02 in Colab T4)` |
+| MPI-Sintel Clean | Full training set (`zero-shot` vs. *in-domain* tagged) | `PENDING (dataset unconfirmed on Colab)` |
+| MPI-Sintel Final | Full training set | `PENDING (dataset unconfirmed on Colab)` |
+| KITTI Flow 2015 | Sparse LiDAR/CAD GT (`Fl-all`, `noc`/`occ`, `bg`/`fg`) | `PENDING (dataset unconfirmed on Colab)` |
+| Hybrid Full Training & Ablations (`v0`–`v6`) | FlyingChairs official `22,232` / `640` | `PENDING (run in Colab T4)` |
 
 ### Reporting Verified Results
 After Colab Phase 6 runs finish, copy only lightweight summaries (`run_manifest.json`, `summary_metrics.json`, `report_assets/tables/*.{md,tex}`, `report_assets/figures/*.png`) into `results/` and replace the `PENDING` table above directly from `*_summary.md` (with hardware specs, commit hash, and exact `zero-shot`/`in-domain` tags). Never commit datasets, `.env*` credentials, `.pt`/`.pth`/`.pytorch` checkpoints, caches, or raw arrays (enforced in `.gitignore`).

@@ -1,22 +1,29 @@
-"""Safe FlyingChairs archive extraction & official split validation utilities.
+"""Safe FlyingChairs download-resume, integrity check, extraction & split validation.
 
 Designed for Google Colab local SSD (`/content/FlyingChairs.zip` -> `/content/datasets/FlyingChairs_release`).
-Never downloads the ~30.63 GB archive itself.
+Never downloads the ~30.63 GB archive automatically unless explicitly invoked with `--resume-download`.
 """
 
 from __future__ import annotations
 
 import logging
 import shutil
-import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Any
 
 from flowbench.data.flying_chairs import OFFICIAL_SPLIT_URL
 from flowbench.exceptions import DatasetFormatError
+from flowbench.io.download import download_with_resume
 
 logger = logging.getLogger(__name__)
+
+OFFICIAL_FLYING_CHAIRS_ZIP_URL = (
+    "https://lmb.informatik.uni-freiburg.de/data/FlyingChairs/FlyingChairs.zip"
+)
+EXPECTED_FLYING_CHAIRS_PAIRS = 22872
+EXPECTED_FLYING_CHAIRS_TRAIN = 22232
+EXPECTED_FLYING_CHAIRS_VAL = 640
 
 
 def _classify_zip_member(member_name: str) -> tuple[str, str] | None:
@@ -32,35 +39,119 @@ def _classify_zip_member(member_name: str) -> tuple[str, str] | None:
     return None
 
 
+def is_flying_chairs_extracted(
+    output_dir: str | Path,
+    *,
+    expected_pairs: int = EXPECTED_FLYING_CHAIRS_PAIRS,
+) -> dict[str, Any]:
+    """Fast idempotency check confirming whether FlyingChairs is already extracted and valid."""
+    out_root = Path(output_dir)
+    data_dir = out_root / "data"
+    split_file = out_root / "FlyingChairs_train_val.txt"
+    if not data_dir.is_dir():
+        return {"ready": False, "reason": f"Missing directory: {data_dir}", "flow_count": 0}
+
+    n_img1 = sum(1 for _ in data_dir.glob("*_img1.ppm"))
+    n_img2 = sum(1 for _ in data_dir.glob("*_img2.ppm"))
+    n_flo = sum(1 for _ in data_dir.glob("*_flow.flo"))
+    split_ok = False
+    train_count = val_count = None
+    if split_file.is_file():
+        try:
+            labels = [int(x.strip()) for x in split_file.read_text(encoding="utf-8").splitlines() if x.strip()]
+            if len(labels) == n_flo and set(labels).issubset({1, 2}):
+                train_count = sum(1 for v in labels if v == 1)
+                val_count = sum(1 for v in labels if v == 2)
+                split_ok = True
+        except ValueError:
+            split_ok = False
+
+    counts_ok = (n_img1 == n_img2 == n_flo == expected_pairs)
+    ready = counts_ok and split_ok
+    return {
+        "ready": ready,
+        "output_dir": str(out_root),
+        "img1_count": n_img1,
+        "img2_count": n_img2,
+        "flow_count": n_flo,
+        "split_file_ok": split_ok,
+        "train_count": train_count,
+        "val_count": val_count,
+        "expected_pairs": expected_pairs,
+    }
+
+
+def verify_zip_integrity(
+    zip_path: str | Path,
+    *,
+    check_crc: bool = True,
+) -> dict[str, Any]:
+    """Verify ZIP central directory readability and (optionally) full member CRC checksums."""
+    archive = Path(zip_path)
+    if not archive.is_file():
+        raise DatasetFormatError(f"ZIP archive not found: {archive}")
+    size_bytes = archive.stat().st_size
+    if size_bytes == 0:
+        raise DatasetFormatError(f"ZIP archive is empty (0 bytes): {archive}")
+
+    try:
+        with zipfile.ZipFile(archive, "r") as zf:
+            infos = zf.infolist()
+            bad_member = zf.testzip() if check_crc else None
+    except (zipfile.BadZipFile, OSError, EOFError) as exc:
+        raise DatasetFormatError(
+            f"ZIP archive '{archive}' ({size_bytes / 1e9:.2f} GB) is incomplete or corrupted: {exc}. "
+            "Resume download via HTTP Range before attempting extraction."
+        ) from exc
+
+    if bad_member is not None:
+        raise DatasetFormatError(
+            f"ZIP CRC integrity check failed on member '{bad_member}' in '{archive}'. "
+            "Do not extract; resume or re-download the archive."
+        )
+    return {
+        "zip_path": str(archive),
+        "zip_size_gb": round(size_bytes / 1e9, 2),
+        "member_count": len(infos),
+        "crc_verified": check_crc,
+        "ok": True,
+    }
+
+
 def inspect_flying_chairs_zip(zip_path: str | Path) -> dict[str, Any]:
     """Inspect a FlyingChairs ZIP archive without extracting it."""
     archive = Path(zip_path)
     if not archive.is_file():
         raise DatasetFormatError(f"FlyingChairs archive not found: {archive}")
 
-    with zipfile.ZipFile(archive, "r") as zf:
-        infos = zf.infolist()
-        n_img1 = n_img2 = n_flo = 0
-        has_split = False
-        total_uncompressed = 0
-        sample_prefixes: set[str] = set()
-        for info in infos:
-            classified = _classify_zip_member(info.filename)
-            if classified is None:
-                continue
-            kind, fname = classified
-            total_uncompressed += info.file_size
-            if kind == "split":
-                has_split = True
-            elif fname.endswith("_img1.ppm"):
-                n_img1 += 1
-            elif fname.endswith("_img2.ppm"):
-                n_img2 += 1
-            elif fname.endswith("_flow.flo"):
-                n_flo += 1
-            if len(sample_prefixes) < 3:
-                parent = str(Path(info.filename.replace("\\", "/")).parent)
-                sample_prefixes.add(parent)
+    try:
+        with zipfile.ZipFile(archive, "r") as zf:
+            infos = zf.infolist()
+            n_img1 = n_img2 = n_flo = 0
+            has_split = False
+            total_uncompressed = 0
+            sample_prefixes: set[str] = set()
+            for info in infos:
+                classified = _classify_zip_member(info.filename)
+                if classified is None:
+                    continue
+                kind, fname = classified
+                total_uncompressed += info.file_size
+                if kind == "split":
+                    has_split = True
+                elif fname.endswith("_img1.ppm"):
+                    n_img1 += 1
+                elif fname.endswith("_img2.ppm"):
+                    n_img2 += 1
+                elif fname.endswith("_flow.flo"):
+                    n_flo += 1
+                if len(sample_prefixes) < 3:
+                    parent = str(Path(info.filename.replace("\\", "/")).parent)
+                    sample_prefixes.add(parent)
+    except (zipfile.BadZipFile, EOFError, OSError) as exc:
+        raise DatasetFormatError(
+            f"FlyingChairs ZIP '{archive}' ({archive.stat().st_size / 1e9:.2f} GB) is incomplete or invalid: {exc}"
+        ) from exc
 
     return {
         "zip_path": str(archive),
@@ -82,18 +173,27 @@ def prepare_flying_chairs_from_zip(
     download_split_file: bool = False,
     overwrite: bool = False,
     check_free_space: bool = True,
+    verify_crc: bool = True,
+    expected_pairs: int | None = None,
     remove_zip_after_verify: bool = False,
 ) -> dict[str, Any]:
-    """Extract FlyingChairs ZIP into `<output_dir>/{data/, FlyingChairs_train_val.txt}` and verify."""
+    """Verify ZIP integrity, extract FlyingChairs into `<output_dir>/{data/, split}`, and check counts."""
     archive = Path(zip_path)
     out_root = Path(output_dir)
     data_dir = out_root / "data"
     split_dst = out_root / "FlyingChairs_train_val.txt"
 
+    # 1. Verify archive integrity BEFORE inspecting/extracting a single file.
+    integrity = verify_zip_integrity(archive, check_crc=verify_crc)
+
     report = inspect_flying_chairs_zip(archive)
     if report["flow_count"] == 0:
         raise DatasetFormatError(
             f"No '*_flow.flo' entries found inside FlyingChairs archive '{archive}'."
+        )
+    if expected_pairs is not None and report["flow_count"] != expected_pairs:
+        raise DatasetFormatError(
+            f"Expected {expected_pairs} flow files in '{archive}', found {report['flow_count']}."
         )
 
     out_root.mkdir(parents=True, exist_ok=True)
@@ -133,7 +233,7 @@ def prepare_flying_chairs_from_zip(
         shutil.copy2(src_split, split_dst)
     elif not split_dst.is_file() and download_split_file:
         logger.info("Downloading official FlyingChairs split file (~45 KB) from %s", OFFICIAL_SPLIT_URL)
-        urllib.request.urlretrieve(OFFICIAL_SPLIT_URL, str(split_dst))
+        download_with_resume(OFFICIAL_SPLIT_URL, split_dst, use_part_suffix=True, check_free_space=False)
 
     img1_count = sum(1 for _ in data_dir.glob("*_img1.ppm"))
     img2_count = sum(1 for _ in data_dir.glob("*_img2.ppm"))
@@ -142,6 +242,10 @@ def prepare_flying_chairs_from_zip(
         raise DatasetFormatError(
             f"FlyingChairs extraction count mismatch under '{data_dir}': "
             f"img1={img1_count}, img2={img2_count}, flow={flow_count}."
+        )
+    if expected_pairs is not None and flow_count != expected_pairs:
+        raise DatasetFormatError(
+            f"Extracted pair count ({flow_count}) != expected ({expected_pairs})."
         )
 
     split_report: dict[str, Any] = {"split_file_present": split_dst.is_file()}
@@ -179,6 +283,7 @@ def prepare_flying_chairs_from_zip(
     return {
         "output_dir": str(out_root),
         "data_dir": str(data_dir),
+        "integrity": integrity,
         "extracted_files": extracted,
         "skipped_existing_files": skipped,
         "img1_count": img1_count,

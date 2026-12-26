@@ -1,12 +1,12 @@
-"""External checkpoint resolution, SHA-256 verification, and opt-in downloads."""
+"""External checkpoint resolution, SHA-256 verification, and resumable opt-in downloads."""
 
 from __future__ import annotations
 
 import logging
-import urllib.request
 from pathlib import Path
 
 from flowbench.exceptions import CheckpointMismatchError
+from flowbench.io.download import download_with_resume
 from flowbench.reproducibility import compute_sha256
 
 logger = logging.getLogger(__name__)
@@ -19,12 +19,17 @@ def resolve_and_verify_weights(
     download_url: str | None = None,
     allow_download: bool = False,
 ) -> tuple[Path, str]:
-    """Ensure external checkpoint exists (opt-in download) and verify optional SHA-256."""
+    """Ensure external checkpoint exists (atomic `.part` opt-in download) and verify SHA-256."""
     if not weights_path.is_file():
         if allow_download and download_url:
             weights_path.parent.mkdir(parents=True, exist_ok=True)
             logger.info("Downloading external weights from %s -> %s", download_url, weights_path)
-            urllib.request.urlretrieve(download_url, str(weights_path))
+            download_with_resume(
+                download_url,
+                weights_path,
+                use_part_suffix=True,
+                check_free_space=True,
+            )
         else:
             raise CheckpointMismatchError(
                 f"Pretrained weights not found at '{weights_path}'. "

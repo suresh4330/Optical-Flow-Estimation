@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,14 +16,21 @@ from tqdm import tqdm
 from flowbench.config import configure_logging, deep_merge, load_yaml, resolve_paths
 from flowbench.data.base import build_dataset
 from flowbench.data.flying_chairs_prep import (
+    EXPECTED_FLYING_CHAIRS_PAIRS,
+    OFFICIAL_FLYING_CHAIRS_ZIP_URL,
     inspect_flying_chairs_zip,
+    is_flying_chairs_extracted,
     prepare_flying_chairs_from_zip,
+    verify_zip_integrity,
 )
 from flowbench.evaluation.runner import run_benchmark_suite
 from flowbench.io.cache import save_cached_flow
+from flowbench.io.download import download_with_resume
 from flowbench.methods.classical.dis import DISEstimator
 from flowbench.reproducibility import collect_environment_info, compute_sha256
 from flowbench.training.trainer import train_hybrid_model
+from flowbench.visualization.colorwheel import render_colorwheel_legend
+from flowbench.visualization.failure_cases import export_failure_cases_tables
 from flowbench.visualization.plots import (
     plot_ablation_deltas,
     plot_pareto_accuracy_vs_fps,
@@ -52,6 +60,15 @@ def _resolve_config_path(cfg_path: Path, project_root: Path) -> Path:
     return project_root / cfg_path
 
 
+def _free_gb_for_path(path: Path) -> float | None:
+    cur = path
+    while not cur.exists() and cur != cur.parent:
+        cur = cur.parent
+    if not cur.exists():
+        return None
+    return round(shutil.disk_usage(cur).free / 1e9, 2)
+
+
 def verify_env_cli() -> None:
     parser = argparse.ArgumentParser(description="Inspect environment, hardware, and external paths.")
     _add_path_args(parser)
@@ -73,13 +90,19 @@ def verify_env_cli() -> None:
             "cache_root": paths.cache_root.is_dir(),
             "results_root": paths.results_root.is_dir(),
         },
+        "free_disk_gb": {
+            "data_root": _free_gb_for_path(paths.data_root),
+            "weights_root": _free_gb_for_path(paths.weights_root),
+            "cache_root": _free_gb_for_path(paths.cache_root),
+            "results_root": _free_gb_for_path(paths.results_root),
+        },
     }
     print(json.dumps(report, indent=2))
 
 
 def prepare_flying_chairs_cli() -> None:
     parser = argparse.ArgumentParser(
-        description="Inspect, extract, and verify FlyingChairs.zip against official split file."
+        description="Resume download, verify CRC integrity, extract, and validate FlyingChairs."
     )
     parser.add_argument("--zip-path", type=Path, required=True, help="Path to FlyingChairs.zip.")
     parser.add_argument(
@@ -96,7 +119,17 @@ def prepare_flying_chairs_cli() -> None:
         action="store_true",
         help="Download ONLY the ~45 KB official FlyingChairs_train_val.txt if absent.",
     )
+    parser.add_argument(
+        "--resume-download",
+        action="store_true",
+        help="Resume an interrupted FlyingChairs.zip download via HTTP Range before verification.",
+    )
+    parser.add_argument("--zip-url", type=str, default=OFFICIAL_FLYING_CHAIRS_ZIP_URL)
+    parser.add_argument("--expected-pairs", type=int, default=EXPECTED_FLYING_CHAIRS_PAIRS)
+    parser.add_argument("--check-ready-only", action="store_true")
+    parser.add_argument("--verify-integrity-only", action="store_true")
     parser.add_argument("--inspect-only", action="store_true")
+    parser.add_argument("--skip-crc", action="store_true", help="Skip full CRC testzip() scan (not recommended).")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--no-space-check", action="store_true")
     parser.add_argument(
@@ -107,12 +140,27 @@ def prepare_flying_chairs_cli() -> None:
     args = parser.parse_args()
     configure_logging("INFO")
 
+    paths = resolve_paths(args.project_root, data_root=args.data_root)
+    out_dir = args.output_dir or (paths.data_root / "FlyingChairs_release")
+
+    if args.check_ready_only:
+        print(json.dumps(is_flying_chairs_extracted(out_dir, expected_pairs=args.expected_pairs), indent=2))
+        return
+    if args.resume_download:
+        dl_report = download_with_resume(
+            args.zip_url,
+            args.zip_path,
+            use_part_suffix=False,
+            check_free_space=(not args.no_space_check),
+        )
+        logger.info("Download status: %s", json.dumps(dl_report))
+    if args.verify_integrity_only:
+        print(json.dumps(verify_zip_integrity(args.zip_path, check_crc=(not args.skip_crc)), indent=2))
+        return
     if args.inspect_only:
         print(json.dumps(inspect_flying_chairs_zip(args.zip_path), indent=2))
         return
 
-    paths = resolve_paths(args.project_root, data_root=args.data_root)
-    out_dir = args.output_dir or (paths.data_root / "FlyingChairs_release")
     report = prepare_flying_chairs_from_zip(
         args.zip_path,
         out_dir,
@@ -120,6 +168,8 @@ def prepare_flying_chairs_cli() -> None:
         download_split_file=args.download_split_file,
         overwrite=args.overwrite,
         check_free_space=(not args.no_space_check),
+        verify_crc=(not args.skip_crc),
+        expected_pairs=args.expected_pairs,
         remove_zip_after_verify=args.remove_zip_after_verify,
     )
     print(json.dumps(report, indent=2))
@@ -413,11 +463,18 @@ def generate_report_cli() -> None:
             evaluation_note=eval_notes.get(ds_name),
         )
         tex = generate_latex_table(
-            summaries, ds_name, caption=f"Optical flow benchmark on {ds_name}", label=f"tab:{ds_name}"
+            summaries,
+            ds_name,
+            caption=f"Optical flow benchmark on {ds_name}",
+            label=f"tab:{ds_name}",
+            skipped=skipped,
+            run_status=run_status,
+            evaluation_note=eval_notes.get(ds_name),
         )
         stats_md = generate_paired_stats_table(per_pair_df, ds_name, pairs=paired_comparisons)
         (tables_dir / f"{ds_name}_summary.md").write_text(md + "\n\n" + stats_md + "\n", encoding="utf-8")
         (tables_dir / f"{ds_name}_summary.tex").write_text(tex, encoding="utf-8")
+        export_failure_cases_tables(per_pair_df, dataset_name=ds_name, output_dir=tables_dir, top_k=5)
 
         plot_pareto_accuracy_vs_fps(summaries, ds_name, figs_dir / f"{ds_name}_pareto.png")
         if "sintel" in ds_name.lower():
@@ -451,4 +508,7 @@ def generate_report_cli() -> None:
     if args.ablation_csv is not None and args.ablation_csv.is_file():
         plot_ablation_deltas(pd.read_csv(args.ablation_csv), figs_dir / "ablation_deltas.png")
 
+    from flowbench.io.images import save_image_rgb
+
+    save_image_rgb(figs_dir / "colorwheel_legend.png", render_colorwheel_legend(256))
     logger.info("Report assets written to %s", out_dir)

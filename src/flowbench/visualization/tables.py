@@ -95,33 +95,59 @@ def generate_latex_table(
     *,
     caption: str | None = None,
     label: str | None = None,
+    skipped: list[dict[str, str]] | None = None,
+    run_status: str | None = None,
+    evaluation_note: str | None = None,
 ) -> str:
-    """Build a clean booktabs LaTeX table for reports/papers."""
+    """Build a clean booktabs LaTeX table carrying status, disclosures, and full metrics."""
     rows = [s for s in summaries if s.get("dataset") == dataset_name]
     if not rows:
         return f"% No verified results for {dataset_name} yet (PENDING).\n"
 
-    lines = [
-        r"\begin{table}[t]",
-        r"\centering",
-        r"\begin{tabular}{llcccc}",
-        r"\toprule",
-        r"Method & Device & Domain & AEPE (px) & Fl-all (\%) & E2E FPS \\",
-        r"\midrule",
+    lines: list[str] = []
+    if run_status:
+        lines.append(f"% Run status: {run_status}")
+    if evaluation_note:
+        lines.append(f"% Evaluation note: {evaluation_note}")
+    ds_skipped = [
+        item for item in (skipped or []) if item.get("dataset") in (dataset_name, "<all>", None)
     ]
+    if ds_skipped:
+        lines.append(
+            "% Skipped (not executed): "
+            + ", ".join(str(item.get("method", "unknown")) for item in ds_skipped)
+        )
+
+    lines.extend(
+        [
+            r"\begin{table}[t]",
+            r"\centering",
+            r"\resizebox{\linewidth}{!}{%",
+            r"\begin{tabular}{lllcccccccc}",
+            r"\toprule",
+            r"Method & Device & Domain & Params & AEPE (px) & AAE (deg) & Fl-all (\%) & Acc$<$1px (\%) & Core FPS & E2E FPS & VRAM (MiB) \\",
+            r"\midrule",
+        ]
+    )
     for s in rows:
         meta = s["metadata"]
         m = s["metrics"]
         zs = meta.get("is_zero_shot")
         domain = "classical" if zs is None else ("zero-shot" if zs else "in-domain")
-        fps = s.get("fps_e2e_median", float("nan"))
-        fps_str = f"{fps:.2f}" if np.isfinite(fps) else "--"
+        params_m = f"{meta.get('total_params', 0) / 1e6:.2f}M" if meta.get("total_params", 0) > 0 else "0"
+        fps_core = s.get("fps_core_median", float("nan"))
+        fps_e2e = s.get("fps_e2e_median", float("nan"))
+        core_str = f"{fps_core:.2f}" if np.isfinite(fps_core) else "--"
+        e2e_str = f"{fps_e2e:.2f}" if np.isfinite(fps_e2e) else "--"
+        vram_str = f"{s['peak_vram_mb']:.0f}" if s.get("peak_vram_mb") else "--"
         name = str(s.get("method_label", meta["name"])).replace("_", r"\_")
         lines.append(
-            f"{name} & {meta['device']} & {domain} & "
-            f"{_fmt_stat(m.get('aepe'))} & {_fmt_stat(m.get('fl_all'), 2)} & {fps_str} \\\\"
+            f"{name} & {meta['device']} & {domain} & {params_m} & "
+            f"{_fmt_stat(m.get('aepe'))} & {_fmt_stat(m.get('aae_deg'), 2)} & "
+            f"{_fmt_stat(m.get('fl_all'), 2)} & {_fmt_stat(m.get('acc_1px_pct'), 1)} & "
+            f"{core_str} & {e2e_str} & {vram_str} \\\\"
         )
-    lines.extend([r"\bottomrule", r"\end{tabular}"])
+    lines.extend([r"\bottomrule", r"\end{tabular}", r"}"])
     if caption:
         lines.append(rf"\caption{{{caption}}}")
     if label:
