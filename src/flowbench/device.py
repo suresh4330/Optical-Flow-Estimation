@@ -93,7 +93,7 @@ def count_parameters(model: nn.Module) -> tuple[int, int]:
     return int(total), int(trainable)
 
 
-def diagnose_cuda_environment() -> dict[str, Any]:
+def diagnose_cuda_environment(*, verify_tensor_op: bool = False) -> dict[str, Any]:
     """Probe PyTorch CUDA, env vars, and `nvidia-smi` to classify GPU availability/failures."""
     cuda_visible = os.environ.get("CUDA_VISIBLE_DEVICES")
     torch_version = getattr(torch, "__version__", "unknown")
@@ -103,6 +103,7 @@ def diagnose_cuda_environment() -> dict[str, Any]:
     gpu_name: str | None = None
     gpu_vram_gb: float | None = None
     cuda_init_error: str | None = None
+    cuda_op_ok: bool | None = None
 
     if cuda_avail:
         try:
@@ -111,8 +112,14 @@ def diagnose_cuda_environment() -> dict[str, Any]:
                 props = torch.cuda.get_device_properties(0)
                 gpu_name = str(props.name)
                 gpu_vram_gb = round(props.total_memory / 1e9, 2)
+                if verify_tensor_op:
+                    probe_t = torch.zeros(1, device="cuda") + 1.0
+                    torch.cuda.synchronize()
+                    cuda_op_ok = bool(float(probe_t.item()) == 1.0)
         except Exception as exc:
             cuda_init_error = f"{type(exc).__name__}: {exc}"
+            if verify_tensor_op:
+                cuda_op_ok = False
     elif torch_cuda_version is not None:
         try:
             torch.cuda.init()
@@ -141,14 +148,32 @@ def diagnose_cuda_environment() -> dict[str, Any]:
         except (OSError, subprocess.SubprocessError) as exc:
             nvidia_smi_output = f"{type(exc).__name__}: {exc}"
 
-    if cuda_avail and device_count > 0:
+    # Check GPU attachment (`nvidia-smi`) BEFORE checking `torch.version.cuda is None`:
+    # Colab CPU-only runtimes both omit `nvidia-smi` AND ship `+cpu` PyTorch wheels.
+    if cuda_avail and device_count > 0 and cuda_op_ok is not False and cuda_init_error is None:
         diagnosis = "cuda_ready"
         recovery = "None — CUDA GPU is active and ready."
+    elif not nvidia_smi_ok:
+        diagnosis = "no_gpu_attached_or_runtime_not_reconnected"
+        cpu_note = (
+            f" Note: this CPU runtime ships {torch_version} (torch.version.cuda=None) — "
+            "do NOT pip-install a random PyTorch build; switch to an actual GPU VM."
+            if torch_cuda_version is None
+            else ""
+        )
+        recovery = (
+            "No NVIDIA GPU is attached to this kernel (nvidia-smi missing or failed). "
+            "Even if Colab UI shows 'T4 GPU selected', click Runtime -> Disconnect and delete runtime, "
+            "then Runtime -> Change runtime type -> T4 GPU -> Save, and click Connect to allocate a real GPU VM "
+            "(also check Colab GPU quota if it falls back to CPU)."
+            + cpu_note
+        )
     elif torch_cuda_version is None:
         diagnosis = "cpu_only_pytorch_build"
         recovery = (
-            "The active Python interpreter has a CPU-only PyTorch wheel (torch.version.cuda is None). "
-            "On Colab, use the preinstalled CUDA runtime (do not pip-install CPU torch)."
+            "nvidia-smi detects a GPU, but the active Python interpreter has a CPU-only PyTorch wheel "
+            f"({torch_version}, torch.version.cuda=None). Do not overwrite Colab's preinstalled CUDA PyTorch; "
+            "use Runtime -> Restart session (or Disconnect and delete runtime) to restore Colab's CUDA build."
         )
     elif cuda_visible is not None and cuda_visible.strip().lower() in ("", "-1", "none", "void"):
         diagnosis = "cuda_visible_devices_masked"
@@ -156,24 +181,16 @@ def diagnose_cuda_environment() -> dict[str, Any]:
             f"CUDA_VISIBLE_DEVICES={cuda_visible!r} is masking GPU devices. "
             "Unset CUDA_VISIBLE_DEVICES (or set it to '0') and restart the runtime."
         )
-    elif not nvidia_smi_ok:
-        diagnosis = "no_gpu_attached_or_runtime_not_reconnected"
-        recovery = (
-            "No active NVIDIA GPU is visible to this kernel (nvidia-smi unavailable or failed). "
-            "Even if Colab UI shows 'T4 GPU selected', reconnect/restart the session "
-            "(Runtime -> Disconnect and delete runtime, then Runtime -> Change runtime type -> T4 GPU -> Connect) "
-            "and confirm Colab assigned a T4 GPU (not CPU quota fallback)."
-        )
     else:
         diagnosis = "cuda_driver_or_init_error"
         recovery = (
-            "nvidia-smi sees a GPU, but PyTorch CUDA failed to initialize. "
-            "Restart the Colab runtime and verify PyTorch CUDA version compatibility with the driver."
+            "nvidia-smi sees a GPU, but PyTorch CUDA failed to initialize or execute a tensor op. "
+            "Restart the Colab runtime and verify PyTorch CUDA compatibility with the NVIDIA driver."
         )
 
     return {
         "diagnosis": diagnosis,
-        "cuda_available": cuda_avail,
+        "cuda_available": bool(cuda_avail and device_count > 0 and cuda_op_ok is not False and cuda_init_error is None),
         "device_count": device_count,
         "gpu_name": gpu_name,
         "gpu_total_vram_gb": gpu_vram_gb,
@@ -182,6 +199,7 @@ def diagnose_cuda_environment() -> dict[str, Any]:
         "torch_cuda_version": torch_cuda_version,
         "cuda_visible_devices": cuda_visible,
         "cuda_init_error": cuda_init_error,
+        "cuda_op_ok": cuda_op_ok,
         "nvidia_smi_found": bool(nvidia_smi_path),
         "nvidia_smi_ok": nvidia_smi_ok,
         "nvidia_smi_output": nvidia_smi_output,

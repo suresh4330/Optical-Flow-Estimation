@@ -310,33 +310,43 @@ def test_colab_pipeline_end_to_end_synthetic_preserves_weights_and_exports_clean
 def test_diagnose_cuda_environment_classifications(monkeypatch: pytest.MonkeyPatch) -> None:
     import types
 
-    # 1. CPU-only PyTorch wheel
+    # 1. No GPU attached (nvidia-smi missing) + CPU-only PyTorch wheel (Colab CPU VM signature!)
+    # MUST classify as no_gpu_attached_or_runtime_not_reconnected, NOT mislabel as pip wheel error.
     monkeypatch.setattr("flowbench.device.torch.cuda.is_available", lambda: False)
     monkeypatch.setattr("flowbench.device.torch.version", types.SimpleNamespace(cuda=None))
     monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
     monkeypatch.setattr("flowbench.device.shutil.which", lambda _: None)
+    d_cpu_vm = diagnose_cuda_environment()
+    assert d_cpu_vm["diagnosis"] == "no_gpu_attached_or_runtime_not_reconnected"
+    assert d_cpu_vm["cuda_available"] is False
+    assert "Disconnect and delete runtime" in d_cpu_vm["recovery"]
+    assert "do NOT pip-install a random PyTorch build" in d_cpu_vm["recovery"]
+
+    # 2. GPU attached (nvidia-smi OK) + CPU-only PyTorch wheel -> true cpu_only_pytorch_build
+    monkeypatch.setattr("flowbench.device.shutil.which", lambda _: "/usr/bin/nvidia-smi")
+    monkeypatch.setattr(
+        "flowbench.device.subprocess.run",
+        lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="Tesla T4, 15360 MiB, 535.104.05\n", stderr=""),
+    )
     d_cpu = diagnose_cuda_environment()
     assert d_cpu["diagnosis"] == "cpu_only_pytorch_build"
     assert "CPU-only PyTorch" in format_cuda_diagnosis(d_cpu)
 
-    # 2. CUDA_VISIBLE_DEVICES masking GPU
+    # 3. GPU attached + CUDA_VISIBLE_DEVICES masking GPU
     monkeypatch.setattr("flowbench.device.torch.version", types.SimpleNamespace(cuda="12.1"))
     monkeypatch.setattr("flowbench.device.torch.cuda.init", lambda: None)
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
     d_mask = diagnose_cuda_environment()
     assert d_mask["diagnosis"] == "cuda_visible_devices_masked"
 
-    # 3. Runtime not reconnected / no nvidia-smi GPU attached
+    # 4. Runtime not reconnected / nvidia-smi missing even with CUDA PyTorch
     monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.setattr("flowbench.device.shutil.which", lambda _: None)
     d_nogpu = diagnose_cuda_environment()
     assert d_nogpu["diagnosis"] == "no_gpu_attached_or_runtime_not_reconnected"
 
-    # 4. nvidia-smi succeeds but torch.cuda.init fails
+    # 5. nvidia-smi succeeds but torch.cuda.init fails
     monkeypatch.setattr("flowbench.device.shutil.which", lambda _: "/usr/bin/nvidia-smi")
-    monkeypatch.setattr(
-        "flowbench.device.subprocess.run",
-        lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="Tesla T4, 15360 MiB, 535.104.05\n", stderr=""),
-    )
 
     def _fail_init() -> None:
         raise RuntimeError("Found no NVIDIA driver mismatch")
@@ -346,7 +356,7 @@ def test_diagnose_cuda_environment_classifications(monkeypatch: pytest.MonkeyPat
     assert d_err["diagnosis"] == "cuda_driver_or_init_error"
     assert "driver mismatch" in str(d_err["cuda_init_error"])
 
-    # 5. Healthy CUDA T4
+    # 6. Healthy CUDA T4 (with verify_tensor_op=True failure guard)
     monkeypatch.setattr("flowbench.device.torch.cuda.is_available", lambda: True)
     monkeypatch.setattr("flowbench.device.torch.cuda.device_count", lambda: 1)
     monkeypatch.setattr(
@@ -355,8 +365,18 @@ def test_diagnose_cuda_environment_classifications(monkeypatch: pytest.MonkeyPat
     )
     d_ok = diagnose_cuda_environment()
     assert d_ok["diagnosis"] == "cuda_ready"
+    assert d_ok["cuda_available"] is True
     assert d_ok["gpu_name"] == "Tesla T4"
     assert d_ok["device_count"] == 1
+
+    def _fail_cuda_op(*a, **kw):
+        raise RuntimeError("CUDA kernel image invalid")
+
+    monkeypatch.setattr("flowbench.device.torch.zeros", _fail_cuda_op)
+    d_op_fail = diagnose_cuda_environment(verify_tensor_op=True)
+    assert d_op_fail["diagnosis"] == "cuda_driver_or_init_error"
+    assert d_op_fail["cuda_available"] is False
+    assert d_op_fail["cuda_op_ok"] is False
 
 
 def test_colab_pipeline_raises_diagnostic_device_unavailable_error(
@@ -364,7 +384,7 @@ def test_colab_pipeline_raises_diagnostic_device_unavailable_error(
 ) -> None:
     monkeypatch.setattr(
         "flowbench.colab_pipeline.diagnose_cuda_environment",
-        lambda: {
+        lambda **kw: {
             "diagnosis": "no_gpu_attached_or_runtime_not_reconnected",
             "cuda_available": False,
             "device_count": 0,

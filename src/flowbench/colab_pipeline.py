@@ -412,7 +412,7 @@ def run_colab_benchmark_pipeline(
 
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     env = collect_environment_info()
-    cuda_diag = diagnose_cuda_environment()
+    cuda_diag = diagnose_cuda_environment(verify_tensor_op=True)
     cuda_ok = bool(cuda_diag["cuda_available"])
     if not cuda_ok and not allow_cpu:
         raise DeviceUnavailableError(
