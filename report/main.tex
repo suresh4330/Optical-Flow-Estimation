@@ -143,12 +143,46 @@ A short pilot training run of Hybrid DIS+CNN (\texttt{pilot\_2048}: 2,048 Flying
   \noindent\textbf{Status (Final):} \texttt{PENDING} — awaiting verified Colab T4 export bundle.%
 }
 
-\subsection{KITTI Flow 2015}
+\subsection{KITTI Flow 2015 (Verified Real CPU Results; Hybrid \& GPU Pending)}
+Real benchmark runs were executed on official KITTI Flow 2015 (\texttt{Windows 11}, 8 logical CPU cores, \texttt{7.82\,GB} RAM, \texttt{torch 2.13.0+cpu}, \texttt{cv2 5.0.0}, commit \texttt{8589e20}, seed \texttt{42}, native \texttt{375$\times$1242} resolution, \texttt{n\_warmup=5}). \texttt{RAFT C\_T\_V2} weights are strictly \textbf{zero-shot} on KITTI.
+
+\paragraph{Aligned Multi-Family Comparison ($n=25$, samples \texttt{000000}--\texttt{000024}).}
+On identical frame pairs, \texttt{raft\_large\_zs} (\texttt{5.26M} params) achieves AEPE \texttt{2.421$\pm$2.352}\,px (AAE \texttt{3.28$^\circ$}, Fl-all \texttt{8.98\%}, Acc$<$3px \texttt{90.1\%}, \texttt{0.05}\,E2E FPS on CPU), outperforming \texttt{raft\_small\_zs} (\texttt{0.99M} params, AEPE \texttt{3.265$\pm$3.687}\,px, Fl-all \texttt{14.24\%}, Wilcoxon $p=3.195\times10^{-5}$) and \texttt{dis\_medium} (AEPE \texttt{7.124$\pm$10.111}\,px, Fl-all \texttt{20.20\%}, \texttt{14.83}\,E2E FPS on CPU, Wilcoxon $p=5.96\times10^{-8}$, mean $\Delta=-4.7038$\,px, 95\% CI $[-8.2739,-2.0676]$).
+
 \IfFileExists{../results/tables/kitti_2015_summary.tex}{%
   \input{../results/tables/kitti_2015_summary.tex}%
 }{%
-  \noindent\textbf{Status:} \texttt{PENDING} — awaiting verified Colab T4 export bundle.%
+  \noindent\textbf{Status:} \texttt{PENDING}.%
 }
+
+\paragraph{Full Official Classical Benchmark ($n=200$).}
+Across all 200 KITTI 2015 pairs on CPU, \texttt{dis\_medium} reduces AEPE by \texttt{11.189}\,px vs.\ \texttt{farneback\_default} ($p=2.741\times10^{-34}$) and \texttt{10.314}\,px vs.\ \texttt{farneback\_tuned} ($p=2.156\times10^{-34}$), while \texttt{dis\_ultrafast} achieves \texttt{90.45}\,E2E FPS.
+
+\IfFileExists{../results/tables/kitti_2015_classical_n200_summary.tex}{%
+  \input{../results/tables/kitti_2015_classical_n200_summary.tex}%
+}{%
+  \noindent\textbf{Status:} \texttt{PENDING}.%
+}
+
+\IfFileExists{../results/figures/kitti_2015_pareto.png}{%
+  \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.82\linewidth]{../results/figures/kitti_2015_pareto.png}
+    \caption{Verified accuracy vs.\ throughput Pareto curve on KITTI 2015 ($n=25$ aligned pairs, CPU).}
+    \label{fig:kitti_pareto}
+  \end{figure}
+}{}
+
+\IfFileExists{../results/figures/qualitative/kitti_median_000017.png}{%
+  \begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{../results/figures/qualitative/kitti_median_000017.png}
+    \caption{Qualitative flow predictions and EPE maps on KITTI 2015 median sample \texttt{000017} (shared colorwheel and EPE scale).}
+    \label{fig:kitti_qual_median}
+  \end{figure}
+}{}
+
+\noindent\textit{Pending:} Evaluating \texttt{Hybrid pilot\_2048} (checkpoint on Google Drive) and optional \texttt{PWC-Net} on these same KITTI pairs, plus T4 GPU latency/VRAM profiling.
 
 \subsection{Full Hybrid Training \& Ablation Study (\texttt{v0}--\texttt{v6})}
 \noindent\textbf{Status:} \texttt{PENDING} — full 40-epoch FlyingChairs training (\texttt{22,232}/\texttt{640}) and \texttt{v0}--\texttt{v6} ablations have not yet been executed on Colab T4.

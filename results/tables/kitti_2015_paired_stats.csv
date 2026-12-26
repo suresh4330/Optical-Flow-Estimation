@@ -1,0 +1,9 @@
+Comparison (A − B),N Pairs,Mean Δaepe,95% Bootstrap CI,Wilcoxon p-value
+raft_large_zs − raft_small_zs,25,-0.8446,"[-1.6573, -0.3079]",3.195e-05
+raft_large_zs − dis_medium,25,-4.7038,"[-8.2739, -2.0676]",5.960e-08
+raft_large_zs − farneback_tuned,25,-12.1922,"[-17.1035, -7.9713]",5.960e-08
+raft_small_zs − dis_medium,25,-3.8592,"[-7.0057, -1.5556]",1.192e-07
+raft_small_zs − farneback_tuned,25,-11.3476,"[-15.8356, -7.4135]",5.960e-08
+dis_medium − farneback_default,25,-8.7787,"[-12.5187, -5.6280]",5.960e-08
+dis_medium − farneback_tuned,25,-7.4884,"[-10.3337, -4.9701]",5.960e-08
+dis_fast − farneback_default,25,-7.6260,"[-11.2709, -4.6031]",5.960e-08

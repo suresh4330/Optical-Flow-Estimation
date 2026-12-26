@@ -31,6 +31,16 @@ def _add_table(doc: Document, headers: list[str], rows: list[list[str]]) -> None
                 run.font.size = Pt(8)
 
 
+def _embed_generic_csv(doc: Document, heading: str, csv_path: Path) -> None:
+    if not csv_path.is_file():
+        return
+    df = pd.read_csv(csv_path, dtype={"sample_id": str, "sequence": str}).fillna("—")
+    if df.empty:
+        return
+    doc.add_heading(heading, level=3)
+    _add_table(doc, list(df.columns), df.astype(str).values.tolist())
+
+
 def _embed_csv_table_if_present(doc: Document, heading: str, csv_path: Path, note: str) -> None:
     doc.add_heading(heading, level=2)
     if not csv_path.is_file():
@@ -57,6 +67,9 @@ def _embed_csv_table_if_present(doc: Document, heading: str, csv_path: Path, not
     sub = df[keep].fillna("—")
     _add_table(doc, list(sub.columns), sub.astype(str).values.tolist())
     doc.add_paragraph(note)
+    stem = csv_path.name.replace("_summary.csv", "")
+    _embed_generic_csv(doc, f"{stem} — Paired Significance Tests", csv_path.parent / f"{stem}_paired_stats.csv")
+    _embed_generic_csv(doc, f"{stem} — Top Failure Cases", csv_path.parent / f"{stem}_failure_cases.csv")
 
 
 def build_word_report(results_dir: Path, output_path: Path) -> Path:
@@ -153,9 +166,16 @@ def build_word_report(results_dir: Path, output_path: Path) -> Path:
     )
     _embed_csv_table_if_present(
         doc,
-        "4.5 KITTI Flow 2015",
+        "4.5 KITTI Flow 2015 — Aligned Multi-Family (n=25, CPU, commit 8589e20)",
         tables_dir / "kitti_2015_summary.csv",
-        "Sparse LiDAR/CAD GT at native resolution; RAFT C_T_V2 & Hybrid pilot_2048 are zero-shot.",
+        "Verified real run on Windows 11 8-core CPU (torch 2.13.0+cpu, cv2 5.0.0, seed 42, n_warmup=5). "
+        "RAFT C_T_V2 is zero-shot on KITTI. Hybrid pilot_2048 & PWC-Net pending external weights; GPU timing pending Colab T4.",
+    )
+    _embed_csv_table_if_present(
+        doc,
+        "4.6 KITTI Flow 2015 — Full Official Classical Set (n=200, CPU, commit 8589e20)",
+        tables_dir / "kitti_2015_classical_n200_summary.csv",
+        "Verified real run across all 200 official KITTI Flow 2015 pairs on CPU.",
     )
 
     figs_dir = results_dir / "figures"

@@ -139,15 +139,48 @@ Manual / granular suite commands:
 
 | Dataset | Split / Domain | Status |
 | :--- | :--- | :--- |
+| **KITTI Flow 2015 (Classical + Zero-Shot RAFT)** | Aligned `n=25` pairs (`000000..000024`), CPU (`8589e20`) | **Verified** — see [results/tables/kitti_2015_summary.md](results/tables/kitti_2015_summary.md) & tables below |
+| **KITTI Flow 2015 (Classical Full Set)** | Full official `n=200` pairs, CPU (`8589e20`) | **Verified** — see [results/tables/kitti_2015_classical_n200_summary.md](results/tables/kitti_2015_classical_n200_summary.md) |
 | FlyingChairs Pilot (`pilot_2048`) | 2,048 train / 128 val, 3 epochs (T4) | User-reported pilot complete (AEPE `3.5487` vs. DIS `4.1512`; Fl-all `15.04%` vs. `17.31%`); **not a final benchmark** |
-| FlyingChairs Held-Out (`512` pairs) | Official val indices `128..639` (excludes pilot 128) | `PENDING (resume/verify FlyingChairs.zip & run Notebook 02 in Colab T4)` |
-| MPI-Sintel Clean | Full training set (`zero-shot` vs. *in-domain* tagged) | `PENDING (dataset unconfirmed on Colab)` |
-| MPI-Sintel Final | Full training set | `PENDING (dataset unconfirmed on Colab)` |
-| KITTI Flow 2015 | Sparse LiDAR/CAD GT (`Fl-all`, `noc`/`occ`, `bg`/`fg`) | `PENDING (dataset unconfirmed on Colab)` |
-| Hybrid Full Training & Ablations (`v0`–`v6`) | FlyingChairs official `22,232` / `640` | `PENDING (run in Colab T4)` |
+| Hybrid `pilot_2048` on KITTI/Sintel/val512 | Cross-dataset & held-out `val512` | `PENDING (requires pilot_2048/best.pt from Google Drive or Colab T4)` |
+| FlyingChairs Held-Out (`512` pairs) | Official val indices `128..639` (excludes pilot 128) | `PENDING (run Notebook 02 in Colab T4)` |
+| MPI-Sintel Clean & Final | Full training set (`zero-shot` vs. *in-domain* tagged) | `PENDING (dataset unconfirmed / Colab T4 pending)` |
+| PWC-Net & Hybrid Full Training / Ablations (`v0`–`v6`) | External weights / `22,232` / `640` | `PENDING` |
+
+### Verified Real Benchmark Results — KITTI Flow 2015 (CPU, commit `8589e20`, seed `42`)
+
+> **Hardware:** Windows 11, AMD64 8 logical cores, 7.82 GB RAM, `torch 2.13.0+cpu`, `torchvision 0.28.0+cpu`, `cv2 5.0.0`, native resolution `375 × 1242`, `n_warmup = 5`, deterministic. `RAFT C_T_V2` weights are strictly **zero-shot** on KITTI. `Hybrid pilot_2048` and `PWC-Net` are pending external weights (not yet run here).
+
+#### A. Aligned Multi-Family Comparison (`n = 25` pairs, `000000..000024`)
+
+| Method | Family | Device | Eval Domain | Params | AEPE (px) | AAE (deg) | Fl-all (%) | Acc<1px (%) | Acc<3px (%) | Acc<5px (%) | Core FPS (med) | E2E FPS (med) |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `farneback_default` | classical | cpu | N/A | 0 | `15.903 ± 15.118` | `20.26 ± 9.85` | `40.16 ± 21.75` | `50.1 ± 23.0` | `59.8 ± 21.8` | `63.0 ± 21.4` | `4.77` | `4.75` |
+| `farneback_tuned` | classical | cpu | N/A | 0 | `14.613 ± 13.808` | `19.80 ± 8.82` | `40.04 ± 20.63` | `47.2 ± 22.1` | `59.9 ± 20.6` | `63.9 ± 20.0` | `3.23` | `3.23` |
+| `dis_ultrafast` | classical | cpu | N/A | 0 | `8.695 ± 10.850` | `10.75 ± 7.78` | `28.51 ± 17.88` | `49.6 ± 22.0` | `71.2 ± 18.1` | `77.2 ± 16.7` | `92.63` | `85.72` |
+| `dis_fast` | classical | cpu | N/A | 0 | `8.277 ± 10.799` | `9.68 ± 8.39` | `26.24 ± 16.96` | `55.4 ± 20.9` | `73.5 ± 17.1` | `78.6 ± 16.0` | `54.64` | `51.47` |
+| `dis_medium` | classical | cpu | N/A | 0 | `7.124 ± 10.111` | `7.24 ± 6.51` | `20.20 ± 15.41` | `69.4 ± 18.1` | `79.5 ± 15.6` | `82.8 ± 14.8` | `14.95` | `14.83` |
+| `raft_small_zs` | deep | cpu | zero-shot | `0.99M` | `3.265 ± 3.687` | `4.19 ± 1.89` | `14.24 ± 12.55` | `66.5 ± 19.4` | `84.9 ± 13.6` | `89.1 ± 11.4` | `0.25` | `0.24` |
+| `raft_large_zs` | deep | cpu | zero-shot | `5.26M` | `2.421 ± 2.352` | `3.28 ± 1.58` | `8.98 ± 8.33` | `78.0 ± 16.3` | `90.1 ± 9.7` | `92.7 ± 7.6` | `0.05` | `0.05` |
+
+*Paired Wilcoxon signed-rank tests (`n = 25`, 5,000 bootstrap resamples):* `raft_large_zs − dis_medium`: `−4.7038 px` (`95% CI [-8.2739, -2.0676]`, `p = 5.96e-08`); `raft_large_zs − raft_small_zs`: `−0.8446 px` (`p = 3.195e-05`); `dis_medium − farneback_tuned`: `−7.4884 px` (`p = 5.96e-08`).
+
+#### B. Full Official Classical Benchmark (`n = 200` pairs, CPU)
+
+| Method | AEPE (px) | AAE (deg) | Fl-all (%) | Acc<1px (%) | Acc<3px (%) | Acc<5px (%) | Core FPS (med) | E2E FPS (med) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `farneback_default` | `27.554 ± 20.028` | `26.17 ± 14.38` | `53.63 ± 22.70` | `36.2 ± 23.1` | `46.4 ± 22.7` | `49.9 ± 22.7` | `4.72` | `4.71` |
+| `farneback_tuned` | `26.679 ± 19.152` | `25.96 ± 13.63` | `54.63 ± 22.12` | `33.2 ± 22.7` | `45.3 ± 22.1` | `49.6 ± 21.9` | `3.22` | `3.21` |
+| `dis_ultrafast` | `18.834 ± 16.732` | `12.38 ± 11.30` | `44.37 ± 23.96` | `35.5 ± 23.9` | `55.4 ± 24.1` | `62.2 ± 23.0` | `96.43` | `90.45` |
+| `dis_fast` | `17.992 ± 16.225` | `10.44 ± 10.31` | `41.56 ± 23.30` | `40.3 ± 23.7` | `58.2 ± 23.4` | `64.0 ± 22.5` | `55.14` | `53.11` |
+| `dis_medium` | `16.365 ± 15.603` | `9.08 ± 9.70` | `33.49 ± 20.93` | `54.0 ± 23.0` | `66.2 ± 21.1` | `70.0 ± 20.3` | `17.07` | `16.88` |
+
+*Paired Wilcoxon (`n = 200`):* `dis_medium − farneback_default`: `−11.1890 px` (`p = 2.741e-34`); `dis_medium − farneback_tuned`: `−10.3142 px` (`p = 2.156e-34`).
+
+Generated assets: [results/tables/](results/tables/) (`csv`, `md`, `tex`), [results/figures/](results/figures/) (Pareto curves, regime breakdowns, colorwheel legend, and KITTI qualitative + ΔEPE grids under `results/figures/qualitative/`).
 
 ### Reporting Verified Results
-After Colab Phase 6 runs finish, copy only lightweight summaries (`run_manifest.json`, `summary_metrics.json`, `report_assets/tables/*.{md,tex}`, `report_assets/figures/*.png`) into `results/` and replace the `PENDING` table above directly from `*_summary.md` (with hardware specs, commit hash, and exact `zero-shot`/`in-domain` tags). Never commit datasets, `.env*` credentials, `.pt`/`.pth`/`.pytorch` checkpoints, caches, or raw arrays (enforced in `.gitignore`).
+After Colab Phase 6 runs finish, copy only lightweight summaries (`run_manifest.json`, `summary_metrics.json`, `report_assets/tables/*.{md,tex,csv}`, `report_assets/figures/*.png`) into `results/` and replace the remaining `PENDING` rows above directly from `*_summary.md` (with hardware specs, commit hash, and exact `zero-shot`/`in-domain` tags). Never commit datasets, `.env*` credentials, `.pt`/`.pth`/`.pytorch` checkpoints, caches, or raw arrays (enforced in `.gitignore`).
 
 ---
 
