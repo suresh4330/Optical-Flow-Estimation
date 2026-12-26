@@ -22,7 +22,8 @@ from flowbench.data.dataset_prep import (
     prepare_sintel_from_zip,
 )
 from flowbench.data.synthetic import make_analytical_pair
-from flowbench.exceptions import CheckpointMismatchError, DatasetFormatError
+from flowbench.device import diagnose_cuda_environment, format_cuda_diagnosis
+from flowbench.exceptions import CheckpointMismatchError, DatasetFormatError, DeviceUnavailableError
 from flowbench.io.flow_io import write_flo, write_kitti_flow_png
 from flowbench.io.images import save_image_rgb
 from flowbench.methods.hybrid.estimator import audit_hybrid_checkpoint
@@ -304,3 +305,89 @@ def test_colab_pipeline_end_to_end_synthetic_preserves_weights_and_exports_clean
     empty_idx = generate_report_for_run(empty_run)
     assert empty_idx["status"] == "incomplete_no_results"
     assert (empty_run / "report_assets/report_index.json").is_file()
+
+
+def test_diagnose_cuda_environment_classifications(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    # 1. CPU-only PyTorch wheel
+    monkeypatch.setattr("flowbench.device.torch.cuda.is_available", lambda: False)
+    monkeypatch.setattr("flowbench.device.torch.version", types.SimpleNamespace(cuda=None))
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.setattr("flowbench.device.shutil.which", lambda _: None)
+    d_cpu = diagnose_cuda_environment()
+    assert d_cpu["diagnosis"] == "cpu_only_pytorch_build"
+    assert "CPU-only PyTorch" in format_cuda_diagnosis(d_cpu)
+
+    # 2. CUDA_VISIBLE_DEVICES masking GPU
+    monkeypatch.setattr("flowbench.device.torch.version", types.SimpleNamespace(cuda="12.1"))
+    monkeypatch.setattr("flowbench.device.torch.cuda.init", lambda: None)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    d_mask = diagnose_cuda_environment()
+    assert d_mask["diagnosis"] == "cuda_visible_devices_masked"
+
+    # 3. Runtime not reconnected / no nvidia-smi GPU attached
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    d_nogpu = diagnose_cuda_environment()
+    assert d_nogpu["diagnosis"] == "no_gpu_attached_or_runtime_not_reconnected"
+
+    # 4. nvidia-smi succeeds but torch.cuda.init fails
+    monkeypatch.setattr("flowbench.device.shutil.which", lambda _: "/usr/bin/nvidia-smi")
+    monkeypatch.setattr(
+        "flowbench.device.subprocess.run",
+        lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="Tesla T4, 15360 MiB, 535.104.05\n", stderr=""),
+    )
+
+    def _fail_init() -> None:
+        raise RuntimeError("Found no NVIDIA driver mismatch")
+
+    monkeypatch.setattr("flowbench.device.torch.cuda.init", _fail_init)
+    d_err = diagnose_cuda_environment()
+    assert d_err["diagnosis"] == "cuda_driver_or_init_error"
+    assert "driver mismatch" in str(d_err["cuda_init_error"])
+
+    # 5. Healthy CUDA T4
+    monkeypatch.setattr("flowbench.device.torch.cuda.is_available", lambda: True)
+    monkeypatch.setattr("flowbench.device.torch.cuda.device_count", lambda: 1)
+    monkeypatch.setattr(
+        "flowbench.device.torch.cuda.get_device_properties",
+        lambda _: types.SimpleNamespace(name="Tesla T4", total_memory=15_835_660_288),
+    )
+    d_ok = diagnose_cuda_environment()
+    assert d_ok["diagnosis"] == "cuda_ready"
+    assert d_ok["gpu_name"] == "Tesla T4"
+    assert d_ok["device_count"] == 1
+
+
+def test_colab_pipeline_raises_diagnostic_device_unavailable_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "flowbench.colab_pipeline.diagnose_cuda_environment",
+        lambda: {
+            "diagnosis": "no_gpu_attached_or_runtime_not_reconnected",
+            "cuda_available": False,
+            "device_count": 0,
+            "gpu_name": None,
+            "gpu_total_vram_gb": None,
+            "python_executable": "python",
+            "torch_version": "2.4.0+cu121",
+            "torch_cuda_version": "12.1",
+            "cuda_visible_devices": None,
+            "cuda_init_error": "RuntimeError: no CUDA-capable device",
+            "nvidia_smi_found": False,
+            "nvidia_smi_ok": False,
+            "nvidia_smi_output": None,
+            "recovery": "Reconnect runtime with T4 GPU.",
+        },
+    )
+    with pytest.raises(DeviceUnavailableError, match="no_gpu_attached_or_runtime_not_reconnected"):
+        run_colab_benchmark_pipeline(
+            project_root=ROOT,
+            data_root=tmp_path / "data",
+            weights_root=tmp_path / "weights",
+            cache_root=tmp_path / "cache",
+            results_root=tmp_path / "results",
+            allow_cpu=False,
+        )
+

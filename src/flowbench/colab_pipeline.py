@@ -34,6 +34,7 @@ from flowbench.data.flying_chairs_prep import (
     prepare_flying_chairs_from_zip,
     verify_zip_integrity,
 )
+from flowbench.device import diagnose_cuda_environment, format_cuda_diagnosis
 from flowbench.evaluation.runner import run_benchmark_suite
 from flowbench.exceptions import CheckpointMismatchError, DeviceUnavailableError
 from flowbench.io.download import download_with_resume, probe_remote_size
@@ -411,16 +412,19 @@ def run_colab_benchmark_pipeline(
 
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     env = collect_environment_info()
-    cuda_ok = bool(env["hardware"]["cuda_available"])
+    cuda_diag = diagnose_cuda_environment()
+    cuda_ok = bool(cuda_diag["cuda_available"])
     if not cuda_ok and not allow_cpu:
         raise DeviceUnavailableError(
-            "CUDA GPU is NOT available. In Google Colab select Runtime -> Change runtime type -> T4 GPU "
-            "and re-run (or pass --allow-cpu only for synthetic/classical debugging)."
+            "CUDA GPU is NOT available. " + format_cuda_diagnosis(cuda_diag)
         )
+    if not cuda_ok and allow_cpu:
+        logger.warning("Running in CPU mode (--allow-cpu). %s", format_cuda_diagnosis(cuda_diag))
     logger.info(
-        "Environment verified | GPU=%s | CUDA=%s | Free disk: data=%.2f GB, weights=%.2f GB, results=%.2f GB",
+        "Environment verified | GPU=%s | CUDA=%s | Diag=%s | Free disk: data=%.2f GB, weights=%.2f GB, results=%.2f GB",
         env["hardware"]["gpu_name"] or "CPU-only",
         env["hardware"]["cuda_version"],
+        cuda_diag["diagnosis"],
         _free_gb(paths.data_root) or -1.0,
         _free_gb(paths.weights_root) or -1.0,
         _free_gb(paths.results_root) or -1.0,
@@ -628,6 +632,7 @@ def run_colab_benchmark_pipeline(
         "timestamp_utc": timestamp,
         "overall_status": overall_status,
         "environment": env,
+        "cuda_diagnostics": cuda_diag,
         "paths": paths.model_dump(mode="json"),
         "hybrid_checkpoint": hybrid_audit,
         "pwc_net_weights": pwc_status,

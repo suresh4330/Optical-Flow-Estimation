@@ -83,8 +83,11 @@ def verify_env_cli() -> None:
         cache_root=args.cache_root,
         results_root=args.results_root,
     )
+    from flowbench.device import diagnose_cuda_environment
+
     report = {
         "environment": collect_environment_info(),
+        "cuda_diagnostics": diagnose_cuda_environment(),
         "resolved_paths": paths.model_dump(mode="json"),
         "paths_exist": {
             "data_root": paths.data_root.is_dir(),
