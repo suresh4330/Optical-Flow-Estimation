@@ -107,8 +107,155 @@ def test_download_with_resume_completes_partial_file(tmp_path: Path) -> None:
             # Re-running must detect file is already complete without rewriting
             res2 = download_with_resume(url, dest, use_part_suffix=False)
             assert res2["status"] == "already_complete"
+
+            # Empty (0-byte) local file must download cleanly from byte 0
+            empty_dest = tmp_path / "empty_start.bin"
+            empty_dest.write_bytes(b"")
+            res_empty = download_with_resume(url, empty_dest, use_part_suffix=False, chunk_bytes=4096)
+            assert res_empty["status"] == "downloaded"
+            assert empty_dest.read_bytes() == full_bytes
         finally:
             httpd.shutdown()
+
+
+def test_download_http_200_fallback_restarts_cleanly(tmp_path: Path) -> None:
+    full_bytes = b"0123456789ABCDEF" * 100
+
+    class _IgnoreRangeHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def do_HEAD(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(full_bytes)))
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            # Always ignores Range and replies HTTP 200 with full body.
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(full_bytes)))
+            self.end_headers()
+            self.wfile.write(full_bytes)
+
+    with socketserver.TCPServer(("127.0.0.1", 0), _IgnoreRangeHandler) as httpd:
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            dest = tmp_path / "fallback.bin"
+            dest.write_bytes(b"STALE_PARTIAL_DATA")
+            res = download_with_resume(f"http://127.0.0.1:{port}/fallback.bin", dest, use_part_suffix=False)
+            assert res["bytes_on_disk"] == len(full_bytes)
+            assert dest.read_bytes() == full_bytes
+        finally:
+            httpd.shutdown()
+
+
+def test_download_retries_midstream_drop_and_rejects_bad_range(tmp_path: Path) -> None:
+    full_bytes = bytes(range(256)) * 64  # 16,384 bytes
+    calls = {"get": 0}
+
+    class _FlakyRangeHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def do_HEAD(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(full_bytes)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            calls["get"] += 1
+            rng = self.headers.get("Range")
+            if calls["get"] == 1:
+                # Truncate response mid-stream -> triggers IncompleteRead / short body -> retry!
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(full_bytes)))
+                self.end_headers()
+                self.wfile.write(full_bytes[:4096])
+                return
+            assert rng is not None
+            start = int(rng.replace("bytes=", "").split("-", 1)[0])
+            payload = full_bytes[start:]
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{len(full_bytes) - 1}/{len(full_bytes)}")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    with socketserver.TCPServer(("127.0.0.1", 0), _FlakyRangeHandler) as httpd:
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            dest = tmp_path / "flaky.bin"
+            res = download_with_resume(
+                f"http://127.0.0.1:{port}/flaky.bin",
+                dest,
+                use_part_suffix=False,
+                chunk_bytes=2048,
+                backoff_s=0.05,
+                max_retries=3,
+            )
+            assert calls["get"] == 2
+            assert res["bytes_on_disk"] == len(full_bytes)
+            assert dest.read_bytes() == full_bytes
+        finally:
+            httpd.shutdown()
+
+    class _WrongOffsetHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def do_HEAD(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(full_bytes)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes 0-{len(full_bytes) - 1}/{len(full_bytes)}")
+            self.send_header("Content-Length", str(len(full_bytes)))
+            self.end_headers()
+            self.wfile.write(full_bytes)
+
+    with socketserver.TCPServer(("127.0.0.1", 0), _WrongOffsetHandler) as httpd:
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            dest = tmp_path / "bad_offset.bin"
+            dest.write_bytes(full_bytes[:1024])
+            with pytest.raises(DatasetFormatError, match="Content-Range start"):
+                download_with_resume(
+                    f"http://127.0.0.1:{port}/bad_offset.bin",
+                    dest,
+                    use_part_suffix=False,
+                    max_retries=1,
+                )
+        finally:
+            httpd.shutdown()
+
+
+def test_zip_crc_corruption_rejected_before_extraction(tmp_path: Path) -> None:
+    staging = tmp_path / "crc_stage"
+    img = np.zeros((8, 12, 3), dtype=np.uint8)
+    zp = tmp_path / "bad_crc.zip"
+    p1 = save_image_rgb(staging / "00001_img1.ppm", img)
+    with zipfile.ZipFile(zp, "w", compression=zipfile.ZIP_STORED) as zf:
+        zf.write(p1, "data/00001_img1.ppm")
+        header_end = zf.infolist()[0].header_offset + 30 + len("data/00001_img1.ppm")
+    # Flip one byte inside the stored file payload (central directory remains valid, CRC fails).
+    raw = bytearray(zp.read_bytes())
+    raw[header_end] ^= 0xFF
+    zp.write_bytes(bytes(raw))
+
+    out_dir = tmp_path / "crc_out"
+    with pytest.raises(DatasetFormatError, match="CRC integrity check failed"):
+        prepare_flying_chairs_from_zip(zp, out_dir, verify_crc=True)
+    assert not (out_dir / "data").exists()
 
 
 def test_zip_integrity_rejects_truncated_archive_before_extraction(tmp_path: Path) -> None:
