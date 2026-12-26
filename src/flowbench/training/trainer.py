@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
+import random
+import time
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +18,13 @@ from tqdm import tqdm
 from flowbench.config import PathsConfig, load_yaml
 from flowbench.data.base import BaseFlowDataset, build_dataset
 from flowbench.data.transforms import FlowTrainTransform, PairedTransformConfig
-from flowbench.device import amp_autocast_context, count_parameters, resolve_device
+from flowbench.device import (
+    amp_autocast_context,
+    count_parameters,
+    get_cuda_peak_memory_mb,
+    reset_cuda_peak_memory,
+    resolve_device,
+)
 from flowbench.io.cache import load_cached_flow
 from flowbench.methods.classical.dis import DISEstimator
 from flowbench.methods.hybrid.losses import HybridFlowLoss, HybridLossConfig
@@ -68,7 +77,10 @@ class HybridTrainingDataset(Dataset[dict[str, torch.Tensor]]):
         if self.cache_dir is not None:
             cache_file = self.cache_dir / f"{sample.sample_id}.npz"
             if cache_file.is_file():
-                dis_fwd, dis_bwd = load_cached_flow(cache_file)
+                cached_fwd, cached_bwd = load_cached_flow(cache_file)
+                dis_fwd = cached_fwd
+                if self.use_fb_consistency:
+                    dis_bwd = cached_bwd
 
         if dis_fwd is None or (self.use_fb_consistency and dis_bwd is None):
             dis = self._get_dis()
@@ -84,7 +96,7 @@ class HybridTrainingDataset(Dataset[dict[str, torch.Tensor]]):
                 sample.flow_gt,
                 sample.valid_mask,
                 dis_fwd=dis_fwd,
-                dis_bwd=dis_bwd,
+                dis_bwd=dis_bwd if self.use_fb_consistency else None,
             )
             img1 = aug["img1"]
             img2 = aug["img2"]
@@ -106,19 +118,57 @@ class HybridTrainingDataset(Dataset[dict[str, torch.Tensor]]):
             "valid_mask": torch.from_numpy(np.ascontiguousarray(mask)).unsqueeze(0).bool(),
             "dis_fwd": torch.from_numpy(np.ascontiguousarray(dis_fwd.transpose(2, 0, 1))).float(),
         }
-        if dis_bwd is not None:
+        if self.use_fb_consistency and dis_bwd is not None:
             item["dis_bwd"] = torch.from_numpy(np.ascontiguousarray(dis_bwd.transpose(2, 0, 1))).float()
         return item
 
 
-def _batch_masked_aepe(pred: torch.Tensor, gt: torch.Tensor, valid_mask: torch.Tensor) -> tuple[float, int]:
-    diff = pred.float() - gt.float()
-    epe = torch.sqrt(diff[:, 0:1] ** 2 + diff[:, 1:2] ** 2)
-    mask_f = valid_mask.float()
-    n_valid = int(mask_f.sum().item())
-    if n_valid == 0:
-        return 0.0, 0
-    return float((epe * mask_f).sum().item()), n_valid
+def _accumulate_flow_metrics(
+    pred: torch.Tensor,
+    gt: torch.Tensor,
+    valid_mask: torch.Tensor,
+) -> dict[str, float]:
+    """Compute masked batch sums for AEPE, AAE, Fl-all, and 1/3/5 px accuracy thresholds."""
+    p = pred.float()
+    g = gt.float()
+    mask = valid_mask.bool()
+    n_valid = float(mask.sum().item())
+    if n_valid == 0.0:
+        return {
+            "valid_px": 0.0,
+            "epe_sum": 0.0,
+            "aae_sum": 0.0,
+            "fl_sum": 0.0,
+            "acc1_sum": 0.0,
+            "acc3_sum": 0.0,
+            "acc5_sum": 0.0,
+        }
+
+    up, vp = p[:, 0:1], p[:, 1:2]
+    ug, vg = g[:, 0:1], g[:, 1:2]
+    du = up - ug
+    dv = vp - vg
+    epe = torch.sqrt(du * du + dv * dv)
+    gt_mag = torch.sqrt(ug * ug + vg * vg)
+
+    num = up * ug + vp * vg + 1.0
+    den = torch.sqrt((up * up + vp * vp + 1.0) * (ug * ug + vg * vg + 1.0))
+    cos_a = torch.clamp(num / den, -1.0, 1.0)
+    aae_deg = torch.rad2deg(torch.acos(cos_a))
+
+    rel_err = torch.where(gt_mag > 0.0, epe / gt_mag.clamp_min(1e-12), torch.where(epe > 0.0, torch.full_like(epe, float("inf")), torch.zeros_like(epe)))
+    fl_outliers = (epe > 3.0) & (rel_err > 0.05)
+
+    mask_f = mask.float()
+    return {
+        "valid_px": n_valid,
+        "epe_sum": float((epe * mask_f).sum().item()),
+        "aae_sum": float((aae_deg * mask_f).sum().item()),
+        "fl_sum": float((fl_outliers.float() * mask_f).sum().item()),
+        "acc1_sum": float(((epe < 1.0).float() * mask_f).sum().item()),
+        "acc3_sum": float(((epe < 3.0).float() * mask_f).sum().item()),
+        "acc5_sum": float(((epe < 5.0).float() * mask_f).sum().item()),
+    }
 
 
 def _validate_one_epoch(
@@ -131,9 +181,17 @@ def _validate_one_epoch(
     model.eval()
     loss_sum = 0.0
     steps = 0
-    epe_sum = 0.0
+    totals = {
+        "valid_px": 0.0,
+        "epe_sum": 0.0,
+        "aae_sum": 0.0,
+        "fl_sum": 0.0,
+        "acc1_sum": 0.0,
+        "acc3_sum": 0.0,
+        "acc5_sum": 0.0,
+    }
     dis_epe_sum = 0.0
-    valid_px = 0
+    dis_fl_sum = 0.0
 
     with torch.inference_mode():
         for batch in loader:
@@ -150,20 +208,55 @@ def _validate_one_epoch(
 
             loss_sum += float(loss.item())
             steps += 1
-            b_epe, b_px = _batch_masked_aepe(out.flow, gt, valid)
-            b_dis, _ = _batch_masked_aepe(dis_fwd, gt, valid)
-            epe_sum += b_epe
-            dis_epe_sum += b_dis
-            valid_px += b_px
+            pred_acc = _accumulate_flow_metrics(out.flow, gt, valid)
+            dis_acc = _accumulate_flow_metrics(dis_fwd, gt, valid)
+            for key in totals:
+                totals[key] += pred_acc[key]
+            dis_epe_sum += dis_acc["epe_sum"]
+            dis_fl_sum += dis_acc["fl_sum"]
 
-    val_aepe = epe_sum / max(valid_px, 1)
-    dis_aepe = dis_epe_sum / max(valid_px, 1)
+    denom = max(totals["valid_px"], 1.0)
+    val_aepe = totals["epe_sum"] / denom
+    dis_aepe = dis_epe_sum / denom
     return {
         "val_loss": loss_sum / max(steps, 1),
         "val_aepe": val_aepe,
+        "val_aae_deg": totals["aae_sum"] / denom,
+        "val_fl_all": 100.0 * totals["fl_sum"] / denom,
+        "val_acc_1px_pct": 100.0 * totals["acc1_sum"] / denom,
+        "val_acc_3px_pct": 100.0 * totals["acc3_sum"] / denom,
+        "val_acc_5px_pct": 100.0 * totals["acc5_sum"] / denom,
         "val_dis_aepe": dis_aepe,
+        "val_dis_fl_all": 100.0 * dis_fl_sum / denom,
         "val_delta_vs_dis": val_aepe - dis_aepe,
     }
+
+
+def _capture_rng_states() -> dict[str, Any]:
+    states: dict[str, Any] = {
+        "python": random.getstate(),
+        "numpy": np.random.get_state(),
+        "torch": torch.get_rng_state(),
+    }
+    if torch.cuda.is_available():
+        states["cuda"] = torch.cuda.get_rng_state_all()
+    return states
+
+
+def _restore_rng_states(states: dict[str, Any] | None) -> None:
+    if not states:
+        return
+    if "python" in states:
+        random.setstate(states["python"])
+    if "numpy" in states:
+        np.random.set_state(states["numpy"])
+    if "torch" in states:
+        torch.set_rng_state(states["torch"])
+    if "cuda" in states and torch.cuda.is_available():
+        try:
+            torch.cuda.set_rng_state_all(states["cuda"])
+        except RuntimeError as exc:
+            logger.warning("Could not restore CUDA RNG state: %s", exc)
 
 
 def _save_checkpoint(
@@ -174,7 +267,7 @@ def _save_checkpoint(
     optimizer: torch.optim.Optimizer,
     scheduler: Any,
     scaler: torch.amp.GradScaler | None,
-    best_val_aepe: float,
+    early_stop: EarlyStopping,
     cfg: dict[str, Any],
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -185,11 +278,43 @@ def _save_checkpoint(
             "optimizer_state_dict": optimizer.state_dict(),
             "scheduler_state_dict": scheduler.state_dict() if scheduler is not None else None,
             "scaler_state_dict": scaler.state_dict() if scaler is not None else None,
-            "best_val_aepe": best_val_aepe,
+            "best_val_aepe": early_stop.best_value,
+            "early_stop_state": early_stop.state_dict(),
+            "rng_states": _capture_rng_states(),
             "config": cfg,
         },
         path,
     )
+
+
+def _resolve_cache_dir(
+    paths: PathsConfig,
+    dataset_name: str,
+    dis_preset: str,
+    ds_cfg_dict: dict[str, Any],
+) -> Path | None:
+    if not bool(ds_cfg_dict.get("use_dis_cache", True)):
+        return None
+    tag = str(ds_cfg_dict.get("cache_tag", f"dis_{dis_preset.lower()}"))
+    cand_cache = paths.cache_root / dataset_name / tag
+    if not cand_cache.is_dir():
+        logger.info("DIS cache not found at %s; computing DIS flows live.", cand_cache)
+        return None
+    meta_path = cand_cache / "cache_meta.json"
+    if meta_path.is_file():
+        with meta_path.open("r", encoding="utf-8") as handle:
+            meta = json.load(handle)
+        cached_preset = str(meta.get("preset", "")).upper()
+        if cached_preset and cached_preset != dis_preset:
+            logger.warning(
+                "DIS cache at %s was built with preset=%s, requested=%s; falling back to live DIS.",
+                cand_cache,
+                cached_preset,
+                dis_preset,
+            )
+            return None
+    logger.info("Using precomputed DIS flow cache at %s", cand_cache)
+    return cand_cache
 
 
 def train_hybrid_model(
@@ -244,15 +369,7 @@ def train_hybrid_model(
             max_samples=ds_cfg_dict.get("max_val_samples"),
         )
 
-    cache_dir: Path | None = None
-    if bool(ds_cfg_dict.get("use_dis_cache", True)):
-        tag = str(ds_cfg_dict.get("cache_tag", f"dis_{dis_preset.lower()}"))
-        cand_cache = paths.cache_root / raw_train.name / tag
-        if cand_cache.is_dir():
-            cache_dir = cand_cache
-            logger.info("Using precomputed DIS flow cache at %s", cache_dir)
-        else:
-            logger.info("DIS cache not found at %s; computing DIS flows live.", cand_cache)
+    cache_dir = _resolve_cache_dir(paths, raw_train.name, dis_preset, ds_cfg_dict)
 
     crop_raw = aug_cfg_dict.get("crop_size", [368, 496])
     scale_raw = aug_cfg_dict.get("scale_range", [0.85, 1.15])
@@ -305,6 +422,7 @@ def train_hybrid_model(
         shuffle=False,
         num_workers=num_workers,
         pin_memory=(device.type == "cuda"),
+        worker_init_fn=make_worker_init_fn(seed + 1000) if num_workers > 0 else None,
     )
 
     model = HybridDISRefiner(refiner_cfg).to(device)
@@ -343,12 +461,37 @@ def train_hybrid_model(
         model.load_state_dict(ckpt["model_state_dict"])
         optimizer.load_state_dict(ckpt["optimizer_state_dict"])
         if scheduler is not None and ckpt.get("scheduler_state_dict") is not None:
-            scheduler.load_state_dict(ckpt["scheduler_state_dict"])
+            saved_sched = ckpt["scheduler_state_dict"]
+            scheduler.load_state_dict(saved_sched)
+            if isinstance(scheduler, torch.optim.lr_scheduler.OneCycleLR):
+                expected_total = max(epochs * max(len(train_loader), 1), 1)
+                if getattr(scheduler, "total_steps", expected_total) < expected_total:
+                    logger.warning(
+                        "OneCycleLR total_steps extended on resume: %d -> %d (end phase adjusted).",
+                        scheduler.total_steps,
+                        expected_total,
+                    )
+                    scheduler.total_steps = expected_total
+                    if hasattr(scheduler, "_schedule_phases") and scheduler._schedule_phases:
+                        scheduler._schedule_phases[-1]["end_step"] = expected_total - 1
+            elif isinstance(scheduler, torch.optim.lr_scheduler.CosineAnnealingLR):
+                if getattr(scheduler, "T_max", epochs) < epochs:
+                    scheduler.T_max = max(epochs, 1)
         if scaler is not None and ckpt.get("scaler_state_dict") is not None:
             scaler.load_state_dict(ckpt["scaler_state_dict"])
-        early_stop.best_value = float(ckpt.get("best_val_aepe", float("inf")))
+        if isinstance(ckpt.get("early_stop_state"), dict):
+            early_stop.load_state_dict(ckpt["early_stop_state"])
+        else:
+            early_stop.best_value = float(ckpt.get("best_val_aepe", float("inf")))
+        _restore_rng_states(ckpt.get("rng_states"))
         start_epoch = int(ckpt["epoch"]) + 1
-        logger.info("Resumed training from '%s' at epoch %d.", resume_from, start_epoch)
+        logger.info(
+            "Resumed training from '%s' at epoch %d (best_val_aepe=%.4f, bad_epochs=%d).",
+            resume_from,
+            start_epoch,
+            early_stop.best_value,
+            early_stop.bad_epochs,
+        )
 
     manifest = build_run_manifest(
         run_id=exp_name,
@@ -361,11 +504,19 @@ def train_hybrid_model(
             "train_dataset": raw_train.manifest_summary(),
             "val_dataset": raw_val.manifest_summary(),
             "dis_cache_used": str(cache_dir) if cache_dir else None,
+            "resumed_from": str(resume_from) if resume_from else None,
+            "start_epoch": start_epoch,
         },
     )
     save_run_manifest(manifest, run_dir / "run_manifest.json")
 
+    if start_epoch > epochs:
+        logger.info("Checkpoint epoch (%d) already reached configured epochs (%d); nothing to run.", start_epoch - 1, epochs)
+        return run_dir
+
+    reset_cuda_peak_memory(device)
     for epoch in range(start_epoch, epochs + 1):
+        t_epoch = time.perf_counter()
         model.train()
         loss_totals = {"loss_total": 0.0, "loss_flow": 0.0, "loss_smooth": 0.0, "loss_uncertainty": 0.0}
         n_steps = 0
@@ -427,22 +578,28 @@ def train_hybrid_model(
                     optimizer=optimizer,
                     scheduler=scheduler,
                     scaler=scaler,
-                    best_val_aepe=early_stop.best_value,
+                    early_stop=early_stop,
                     cfg=cfg,
                 )
             logger.info(
-                "Epoch %d/%d | train_loss=%.4f | val_aepe=%.4f | dis_aepe=%.4f | delta=%+.4f",
+                "Epoch %d/%d | train_loss=%.4f | val_aepe=%.4f | dis=%.4f (%+.4f) | fl=%.2f%% | acc1=%.1f%%",
                 epoch,
                 epochs,
                 row["train_loss_total"],
                 val_metrics["val_aepe"],
                 val_metrics["val_dis_aepe"],
                 val_metrics["val_delta_vs_dis"],
+                val_metrics["val_fl_all"],
+                val_metrics["val_acc_1px_pct"],
             )
         else:
             should_stop = False
 
+        peak_vram = get_cuda_peak_memory_mb(device)
+        row["epoch_time_s"] = round(time.perf_counter() - t_epoch, 2)
+        row["peak_vram_mb"] = round(peak_vram, 1) if peak_vram is not None else ""
         csv_logger.log(row)
+
         if epoch % int(tr_cfg.get("save_every_epochs", 1)) == 0 or epoch == epochs:
             _save_checkpoint(
                 run_dir / "last.pt",
@@ -451,7 +608,7 @@ def train_hybrid_model(
                 optimizer=optimizer,
                 scheduler=scheduler,
                 scaler=scaler,
-                best_val_aepe=early_stop.best_value,
+                early_stop=early_stop,
                 cfg=cfg,
             )
 

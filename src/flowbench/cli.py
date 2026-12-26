@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -13,10 +14,14 @@ from tqdm import tqdm
 
 from flowbench.config import configure_logging, deep_merge, load_yaml, resolve_paths
 from flowbench.data.base import build_dataset
+from flowbench.data.flying_chairs_prep import (
+    inspect_flying_chairs_zip,
+    prepare_flying_chairs_from_zip,
+)
 from flowbench.evaluation.runner import run_benchmark_suite
 from flowbench.io.cache import save_cached_flow
 from flowbench.methods.classical.dis import DISEstimator
-from flowbench.reproducibility import collect_environment_info
+from flowbench.reproducibility import collect_environment_info, compute_sha256
 from flowbench.training.trainer import train_hybrid_model
 from flowbench.visualization.plots import (
     plot_ablation_deltas,
@@ -39,6 +44,12 @@ def _add_path_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--weights-root", type=Path, default=None)
     parser.add_argument("--cache-root", type=Path, default=None)
     parser.add_argument("--results-root", type=Path, default=None)
+
+
+def _resolve_config_path(cfg_path: Path, project_root: Path) -> Path:
+    if cfg_path.is_absolute() or cfg_path.is_file():
+        return cfg_path
+    return project_root / cfg_path
 
 
 def verify_env_cli() -> None:
@@ -66,6 +77,54 @@ def verify_env_cli() -> None:
     print(json.dumps(report, indent=2))
 
 
+def prepare_flying_chairs_cli() -> None:
+    parser = argparse.ArgumentParser(
+        description="Inspect, extract, and verify FlyingChairs.zip against official split file."
+    )
+    parser.add_argument("--zip-path", type=Path, required=True, help="Path to FlyingChairs.zip.")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Target FlyingChairs_release directory (defaults to <FLOW_DATA_DIR>/FlyingChairs_release).",
+    )
+    parser.add_argument("--project-root", type=Path, default=Path.cwd())
+    parser.add_argument("--data-root", type=Path, default=None)
+    parser.add_argument("--split-file", type=Path, default=None, help="Existing FlyingChairs_train_val.txt path.")
+    parser.add_argument(
+        "--download-split-file",
+        action="store_true",
+        help="Download ONLY the ~45 KB official FlyingChairs_train_val.txt if absent.",
+    )
+    parser.add_argument("--inspect-only", action="store_true")
+    parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--no-space-check", action="store_true")
+    parser.add_argument(
+        "--remove-zip-after-verify",
+        action="store_true",
+        help="Delete ZIP archive ONLY after image/flow counts and split file pass verification.",
+    )
+    args = parser.parse_args()
+    configure_logging("INFO")
+
+    if args.inspect_only:
+        print(json.dumps(inspect_flying_chairs_zip(args.zip_path), indent=2))
+        return
+
+    paths = resolve_paths(args.project_root, data_root=args.data_root)
+    out_dir = args.output_dir or (paths.data_root / "FlyingChairs_release")
+    report = prepare_flying_chairs_from_zip(
+        args.zip_path,
+        out_dir,
+        split_file_path=args.split_file,
+        download_split_file=args.download_split_file,
+        overwrite=args.overwrite,
+        check_free_space=(not args.no_space_check),
+        remove_zip_after_verify=args.remove_zip_after_verify,
+    )
+    print(json.dumps(report, indent=2))
+
+
 def cache_dis_flows_cli() -> None:
     parser = argparse.ArgumentParser(description="Precompute DIS forward/backward flows for fast T4 training.")
     _add_path_args(parser)
@@ -88,13 +147,14 @@ def cache_dis_flows_cli() -> None:
         cache_root=args.cache_root,
         results_root=args.results_root,
     )
-    ds_cfg = load_yaml(args.datasets_config)
+    ds_cfg = load_yaml(_resolve_config_path(args.datasets_config, args.project_root))
     dis = DISEstimator(params={"preset": args.preset})
     dis.prepare()
     tag = f"dis_{args.preset.lower()}"
     cache_dir = paths.cache_root / args.dataset / tag
     cache_dir.mkdir(parents=True, exist_ok=True)
 
+    written = 0
     for split in args.splits:
         ds = build_dataset(args.dataset, paths.data_root, ds_cfg, split=split, max_samples=args.max_samples)
         for idx in tqdm(range(len(ds)), desc=f"Caching {args.dataset}/{split} ({tag})"):
@@ -105,7 +165,20 @@ def cache_dis_flows_cli() -> None:
             fwd = dis.predict(sample.img1, sample.img2).flow
             bwd = dis.predict(sample.img2, sample.img1).flow if args.include_backward else None
             save_cached_flow(target, fwd, bwd, dtype=args.dtype)
-    logger.info("DIS cache complete under %s", cache_dir)
+            written += 1
+
+    meta = {
+        "dataset": args.dataset,
+        "preset": args.preset,
+        "include_backward": args.include_backward,
+        "dtype": args.dtype,
+        "splits": args.splits,
+        "newly_written_files": written,
+        "total_cached_files": sum(1 for _ in cache_dir.glob("*.npz")),
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+    }
+    (cache_dir / "cache_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    logger.info("DIS cache complete under %s (%d total files)", cache_dir, meta["total_cached_files"])
 
 
 def train_hybrid_cli() -> None:
@@ -115,6 +188,14 @@ def train_hybrid_cli() -> None:
     parser.add_argument("--datasets-config", type=Path, default=Path("configs/datasets.yaml"))
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--resume", type=Path, default=None)
+    parser.add_argument("--epochs", type=int, default=None)
+    parser.add_argument("--batch-size", type=int, default=None)
+    parser.add_argument("--num-workers", type=int, default=None)
+    parser.add_argument("--max-train-samples", type=int, default=None)
+    parser.add_argument("--max-val-samples", type=int, default=None)
+    parser.add_argument("--no-dis-cache", action="store_true")
+    parser.add_argument("--precision", type=str, choices=["fp32", "fp16"], default=None)
+    parser.add_argument("--device", type=str, default=None)
     args = parser.parse_args()
     configure_logging("INFO")
 
@@ -125,16 +206,39 @@ def train_hybrid_cli() -> None:
         cache_root=args.cache_root,
         results_root=args.results_root,
     )
-    cfg = load_yaml(args.config)
+    cfg = load_yaml(_resolve_config_path(args.config, args.project_root))
+    tr_cfg = cfg.setdefault("training", {})
+    ds_cfg = cfg.setdefault("dataset", {})
     if args.resume is not None:
-        cfg.setdefault("training", {})["resume_from"] = str(args.resume)
+        tr_cfg["resume_from"] = str(args.resume)
+    if args.epochs is not None:
+        tr_cfg["epochs"] = args.epochs
+    if args.batch_size is not None:
+        tr_cfg["batch_size"] = args.batch_size
+    if args.num_workers is not None:
+        tr_cfg["num_workers"] = args.num_workers
+    if args.max_train_samples is not None:
+        ds_cfg["max_train_samples"] = args.max_train_samples
+    if args.max_val_samples is not None:
+        ds_cfg["max_val_samples"] = args.max_val_samples
+    if args.no_dis_cache:
+        ds_cfg["use_dis_cache"] = False
+    if args.precision is not None:
+        cfg["precision"] = args.precision
+    if args.device is not None:
+        cfg["device"] = args.device
+
+    ds_cfg_path = _resolve_config_path(args.datasets_config, args.project_root)
     run_dir = train_hybrid_model(
         cfg,
         paths,
-        datasets_cfg_path=args.datasets_config,
+        datasets_cfg_path=ds_cfg_path,
         project_root=args.project_root,
         output_dir=args.output_dir,
     )
+    best_ckpt = run_dir / "best.pt"
+    if best_ckpt.is_file():
+        logger.info("Best checkpoint: %s (sha256=%s)", best_ckpt, compute_sha256(best_ckpt))
     logger.info("Training finished. Artifacts in %s", run_dir)
 
 
@@ -144,6 +248,7 @@ def run_ablations_cli() -> None:
     parser.add_argument("--config", type=Path, default=Path("configs/ablations_hybrid.yaml"))
     parser.add_argument("--datasets-config", type=Path, default=Path("configs/datasets.yaml"))
     parser.add_argument("--only", nargs="+", default=None)
+    parser.add_argument("--epochs", type=int, default=None)
     args = parser.parse_args()
     configure_logging("INFO")
 
@@ -154,8 +259,9 @@ def run_ablations_cli() -> None:
         cache_root=args.cache_root,
         results_root=args.results_root,
     )
-    matrix = load_yaml(args.config)
-    base_cfg = load_yaml(args.project_root / matrix["base_config"])
+    matrix = load_yaml(_resolve_config_path(args.config, args.project_root))
+    base_cfg = load_yaml(_resolve_config_path(Path(matrix["base_config"]), args.project_root))
+    ds_cfg_path = _resolve_config_path(args.datasets_config, args.project_root)
     root_out = paths.weights_root / matrix.get("output_subdir", "ablations_hybrid")
     root_out.mkdir(parents=True, exist_ok=True)
 
@@ -166,10 +272,12 @@ def run_ablations_cli() -> None:
             continue
         merged = deep_merge(base_cfg, run.get("overrides") or {})
         merged["experiment_name"] = run_id
+        if args.epochs is not None:
+            merged.setdefault("training", {})["epochs"] = args.epochs
         run_dir = train_hybrid_model(
             merged,
             paths,
-            datasets_cfg_path=args.datasets_config,
+            datasets_cfg_path=ds_cfg_path,
             project_root=args.project_root,
             output_dir=root_out / run_id,
         )
@@ -186,6 +294,7 @@ def run_ablations_cli() -> None:
                         "best_val_aepe": float(df.loc[best_idx, "val_aepe"]),
                         "dis_aepe": float(df.loc[best_idx, "val_dis_aepe"]),
                         "delta_vs_dis": float(df.loc[best_idx, "val_delta_vs_dis"]),
+                        "val_fl_all": float(df.loc[best_idx, "val_fl_all"]) if "val_fl_all" in df.columns else float("nan"),
                     }
                 )
     if summary_rows:
@@ -204,7 +313,10 @@ def run_benchmark_cli() -> None:
     parser.add_argument("--only-methods", nargs="+", default=None)
     parser.add_argument("--only-datasets", nargs="+", default=None)
     parser.add_argument("--max-samples", type=int, default=None)
-    parser.add_argument("--strict", action="store_true", help="Fail instead of skipping missing weights.")
+    parser.add_argument("--hybrid-checkpoint", type=Path, default=None, help="Override Hybrid DIS+CNN checkpoint path.")
+    parser.add_argument("--pwc-weights", type=Path, default=None, help="Override PWC-Net weights path.")
+    parser.add_argument("--allow-download", action="store_true", help="Allow opt-in download of RAFT/PWC-Net weights.")
+    parser.add_argument("--strict", action="store_true", help="Fail instead of skipping missing weights/datasets.")
     args = parser.parse_args()
     configure_logging("INFO")
 
@@ -215,9 +327,18 @@ def run_benchmark_cli() -> None:
         cache_root=args.cache_root,
         results_root=args.results_root,
     )
+    method_overrides: dict[str, dict[str, Any]] = {}
+    if args.hybrid_checkpoint is not None:
+        method_overrides["hybrid_dis_cnn"] = {"checkpoint_filename": str(args.hybrid_checkpoint)}
+    if args.pwc_weights is not None:
+        method_overrides["pwc_net"] = {"weights_filename": str(args.pwc_weights)}
+    global_overrides: dict[str, Any] = {}
+    if args.allow_download:
+        global_overrides["allow_download"] = True
+
     out_dir = run_benchmark_suite(
-        args.config,
-        args.datasets_config,
+        _resolve_config_path(args.config, args.project_root),
+        _resolve_config_path(args.datasets_config, args.project_root),
         paths,
         project_root=args.project_root,
         run_id=args.run_id,
@@ -225,6 +346,8 @@ def run_benchmark_cli() -> None:
         only_datasets=args.only_datasets,
         max_samples_override=args.max_samples,
         skip_missing_weights=(not args.strict),
+        method_overrides=method_overrides or None,
+        global_param_overrides=global_overrides or None,
     )
     print(str(out_dir))
 
@@ -234,6 +357,7 @@ def generate_report_cli() -> None:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--training-csv", type=Path, default=None)
+    parser.add_argument("--ablation-csv", type=Path, default=None)
     args = parser.parse_args()
     configure_logging("INFO")
 
@@ -260,19 +384,20 @@ def generate_report_cli() -> None:
     per_pair_df = pd.read_csv(pair_path)
     datasets = sorted(per_pair_df["dataset"].unique().tolist())
 
+    paired_comparisons = [
+        ("hybrid_dis_cnn", "dis_medium"),
+        ("hybrid_dis_cnn", "dis_fast"),
+        ("raft_large_zs", "pwc_net"),
+        ("raft_large_zs", "dis_medium"),
+        ("raft_large_indomain", "raft_large_zs"),
+    ]
+
     for ds_name in datasets:
         md = generate_markdown_summary_table(summaries, ds_name)
         tex = generate_latex_table(
             summaries, ds_name, caption=f"Optical flow benchmark on {ds_name}", label=f"tab:{ds_name}"
         )
-        stats_md = generate_paired_stats_table(
-            per_pair_df,
-            ds_name,
-            pairs=[
-                ("hybrid_dis_cnn", "dis_medium"),
-                ("raft_large_zs", "pwc_net"),
-            ],
-        )
+        stats_md = generate_paired_stats_table(per_pair_df, ds_name, pairs=paired_comparisons)
         (tables_dir / f"{ds_name}_summary.md").write_text(md + "\n\n" + stats_md + "\n", encoding="utf-8")
         (tables_dir / f"{ds_name}_summary.tex").write_text(tex, encoding="utf-8")
 
@@ -305,5 +430,7 @@ def generate_report_cli() -> None:
 
     if args.training_csv is not None and args.training_csv.is_file():
         plot_training_curves(args.training_csv, figs_dir / "hybrid_training_curves.png")
+    if args.ablation_csv is not None and args.ablation_csv.is_file():
+        plot_ablation_deltas(pd.read_csv(args.ablation_csv), figs_dir / "ablation_deltas.png")
 
     logger.info("Report assets written to %s", out_dir)

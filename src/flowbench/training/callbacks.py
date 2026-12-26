@@ -1,4 +1,4 @@
-"""Lightweight training callbacks (early stopping & CSV epoch logger)."""
+"""Lightweight training callbacks (early stopping & resume-safe CSV epoch logger)."""
 
 from __future__ import annotations
 
@@ -25,14 +25,29 @@ class EarlyStopping:
         self.bad_epochs += 1
         return False, self.bad_epochs >= self.patience
 
+    def state_dict(self) -> dict[str, float | int]:
+        """Serialize early-stopping state for exact Colab resume."""
+        return {"best_value": float(self.best_value), "bad_epochs": int(self.bad_epochs)}
+
+    def load_state_dict(self, state: dict[str, Any]) -> None:
+        """Restore early-stopping state from checkpoint."""
+        self.best_value = float(state.get("best_value", float("inf")))
+        self.bad_epochs = int(state.get("bad_epochs", 0))
+
 
 class CSVMetricLogger:
-    """Append per-epoch metric dicts cleanly to a CSV file (survives Colab disconnects)."""
+    """Append per-epoch metric dicts cleanly to CSV (preserves headers on resume)."""
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._fieldnames: list[str] | None = None
+        if self.path.is_file() and self.path.stat().st_size > 0:
+            with self.path.open("r", newline="", encoding="utf-8") as handle:
+                reader = csv.reader(handle)
+                header = next(reader, None)
+                if header:
+                    self._fieldnames = header
 
     def log(self, row: dict[str, Any]) -> None:
         file_exists = self.path.is_file() and self.path.stat().st_size > 0

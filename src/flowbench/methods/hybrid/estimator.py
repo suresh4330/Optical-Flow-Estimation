@@ -38,6 +38,7 @@ class HybridDISCNNEstimator(BaseFlowEstimator):
         self.dis_preset = str(cfg.get("dis_preset", "MEDIUM")).upper()
         self.checkpoint_filename = cfg.get("checkpoint_filename")
         self.checkpoint_sha256 = cfg.get("checkpoint_sha256")
+        self.use_checkpoint_config = bool(cfg.get("use_checkpoint_config", True))
         self.allow_random_init = bool(cfg.get("allow_random_init", False))
         self.trained_on = cfg.get("trained_on")
         self.device = device
@@ -66,11 +67,10 @@ class HybridDISCNNEstimator(BaseFlowEstimator):
     def prepare(self) -> None:
         if self._model is not None:
             return
-        self._dis.prepare()
 
-        model = HybridDISRefiner(self.refiner_cfg)
         ckpt_path_str: str | None = None
         ckpt_sha: str | None = None
+        state_dict: dict[str, Any] | None = None
 
         if self.checkpoint_filename:
             candidate = Path(self.checkpoint_filename)
@@ -88,8 +88,26 @@ class HybridDISCNNEstimator(BaseFlowEstimator):
                     f"SHA-256 mismatch for '{candidate}': expected {self.checkpoint_sha256}, got {ckpt_sha}."
                 )
             payload = torch.load(candidate, map_location="cpu", weights_only=False)
-            state_dict = payload.get("model_state_dict", payload) if isinstance(payload, dict) else payload
-            model.load_state_dict(state_dict, strict=True)
+            if isinstance(payload, dict):
+                if self.use_checkpoint_config and isinstance(payload.get("config"), dict):
+                    ckpt_model_cfg = payload["config"].get("model")
+                    if isinstance(ckpt_model_cfg, dict):
+                        self.refiner_cfg = HybridRefinerConfig.from_dict(ckpt_model_cfg)
+                        if "dis_preset" in ckpt_model_cfg:
+                            self.dis_preset = str(ckpt_model_cfg["dis_preset"]).upper()
+                            self._dis = DISEstimator(params={"preset": self.dis_preset})
+                        logger.info(
+                            "Synced HybridDISRefiner architecture from checkpoint config (DIS=%s, base_ch=%d, depth=%d, fb=%s, gate=%s, iters=%d).",
+                            self.dis_preset,
+                            self.refiner_cfg.base_channels,
+                            self.refiner_cfg.depth,
+                            self.refiner_cfg.use_fb_consistency,
+                            self.refiner_cfg.use_confidence_gate,
+                            self.refiner_cfg.num_iterations,
+                        )
+                state_dict = payload.get("model_state_dict", payload)
+            else:
+                state_dict = payload
             ckpt_path_str = str(candidate)
         elif not self.allow_random_init:
             raise CheckpointMismatchError(
@@ -101,6 +119,11 @@ class HybridDISCNNEstimator(BaseFlowEstimator):
                 "HybridDISCNNEstimator running with zero-init / untrained weights (test mode only)."
             )
 
+        self._dis.prepare()
+        model = HybridDISRefiner(self.refiner_cfg)
+        if state_dict is not None:
+            model.load_state_dict(state_dict, strict=True)
+
         model.eval().to(self.device)
         self._model = model
         total_p, train_p = count_parameters(model)
@@ -109,8 +132,14 @@ class HybridDISCNNEstimator(BaseFlowEstimator):
                 **self.metadata.__dict__,
                 "total_params": total_p,
                 "trainable_params": train_p,
+                "padding_multiple": self.refiner_cfg.padding_multiple,
                 "checkpoint_path": ckpt_path_str,
                 "checkpoint_sha256": ckpt_sha,
+                "notes": (
+                    f"DIS={self.dis_preset}, base_ch={self.refiner_cfg.base_channels}, "
+                    f"depth={self.refiner_cfg.depth}, fb={self.refiner_cfg.use_fb_consistency}, "
+                    f"gate={self.refiner_cfg.use_confidence_gate}, iters={self.refiner_cfg.num_iterations}"
+                ),
             }
         )
 

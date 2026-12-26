@@ -2,6 +2,7 @@
 
 from flowbench.evaluation.metrics import (
     compute_aae,
+    compute_accuracy_thresholds,
     compute_aepe,
     compute_epe_map,
     compute_fl_outlier_rate,
@@ -18,6 +19,7 @@ from flowbench.evaluation.stats import (
 
 __all__ = [
     "compute_aae",
+    "compute_accuracy_thresholds",
     "compute_aepe",
     "compute_epe_map",
     "compute_fl_outlier_rate",

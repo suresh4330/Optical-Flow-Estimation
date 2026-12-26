@@ -12,9 +12,16 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Environment & local overrides
+# Environment, credentials & local overrides (NEVER commit)
 .env
+.env.*
+!.env.example
 configs/local.yaml
+*.pem
+*.key
+kaggle.json
+credentials*.json
+client_secret*.json
 
 # Datasets, optical flow binaries, and caches (NEVER commit)
 # Leading slashes anchor directories at repo root so `src/flowbench/data/` stays tracked!
@@ -34,7 +41,7 @@ configs/local.yaml
 *.tar.gz
 *.tgz
 
-# Pretrained weights & training checkpoints (NEVER commit)
+# Pretrained weights, checkpoints & serialized blobs (NEVER commit)
 /weights/
 /checkpoints/
 *.pth
@@ -43,6 +50,9 @@ configs/local.yaml
 *.safetensors
 *.onnx
 *.ckpt
+*.h5
+*.pkl
+*.pickle
 
 # Raw benchmark artifacts (keep lightweight summaries/figures only after real runs)
 results/raw/

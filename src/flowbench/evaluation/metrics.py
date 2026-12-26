@@ -196,6 +196,26 @@ def compute_kitti_breakdown(
     return out
 
 
+def compute_accuracy_thresholds(
+    pred: np.ndarray,
+    gt: np.ndarray,
+    valid_mask: np.ndarray | None = None,
+    *,
+    thresholds_px: tuple[float, ...] = (1.0, 3.0, 5.0),
+) -> dict[str, float]:
+    """Compute percentage of valid pixels with `EPE < tau` for each threshold `tau` (px)."""
+    pred_f, gt_f, mask = _validate_pair(pred, gt, valid_mask)
+    keys = [f"acc_{int(t) if float(t).is_integer() else str(t).replace('.', 'p')}px_pct" for t in thresholds_px]
+    if not mask.any():
+        logger.warning("Accuracy thresholds requested on empty valid mask; returning NaN.")
+        return {k: float("nan") for k in keys}
+
+    du = pred_f[..., 0][mask] - gt_f[..., 0][mask]
+    dv = pred_f[..., 1][mask] - gt_f[..., 1][mask]
+    epe = np.sqrt(du * du + dv * dv)
+    return {k: float(100.0 * np.mean(epe < float(t))) for k, t in zip(keys, thresholds_px)}
+
+
 def evaluate_flow_pair(
     pred: np.ndarray,
     gt: np.ndarray,
@@ -213,6 +233,7 @@ def evaluate_flow_pair(
         "fl_all": compute_fl_outlier_rate(pred, gt, valid_mask),
         "valid_pixels": float(np.count_nonzero(valid_mask)),
     }
+    metrics.update(compute_accuracy_thresholds(pred, gt, valid_mask))
     ds_lower = dataset_name.lower()
     if "sintel" in ds_lower:
         metrics.update(compute_sintel_breakdown(pred, gt, valid_mask, occ_mask=occ_mask))

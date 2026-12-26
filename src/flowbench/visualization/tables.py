@@ -36,7 +36,9 @@ def generate_markdown_summary_table(
         zs = meta.get("is_zero_shot")
         domain = "N/A (classical)" if zs is None else ("zero-shot" if zs else "in-domain")
         params_m = f"{meta.get('total_params', 0) / 1e6:.2f}M" if meta.get("total_params", 0) > 0 else "0"
-        fps = s.get("fps_e2e_median", float("nan"))
+        fps_e2e = s.get("fps_e2e_median", float("nan"))
+        fps_core = s.get("fps_core_median", float("nan"))
+        rss_delta = s.get("rss_delta_mb")
         row: dict[str, Any] = {
             "Method": s.get("method_label", meta["name"]),
             "Family": meta["family"],
@@ -46,8 +48,13 @@ def generate_markdown_summary_table(
             "AEPE (px)": _fmt_stat(m.get("aepe")),
             "AAE (deg)": _fmt_stat(m.get("aae_deg"), 2),
             "Fl-all (%)": _fmt_stat(m.get("fl_all"), 2),
-            "E2E FPS (med)": f"{fps:.2f}" if np.isfinite(fps) else "N/A",
+            "Acc<1px (%)": _fmt_stat(m.get("acc_1px_pct"), 1),
+            "Acc<3px (%)": _fmt_stat(m.get("acc_3px_pct"), 1),
+            "Acc<5px (%)": _fmt_stat(m.get("acc_5px_pct"), 1),
+            "Core FPS (med)": f"{fps_core:.2f}" if np.isfinite(fps_core) else "N/A",
+            "E2E FPS (med)": f"{fps_e2e:.2f}" if np.isfinite(fps_e2e) else "N/A",
             "VRAM (MiB)": f"{s['peak_vram_mb']:.0f}" if s.get("peak_vram_mb") else "—",
+            "RSS Δ (MiB)": f"{rss_delta:.1f}" if rss_delta is not None and np.isfinite(rss_delta) else "—",
         }
         table_rows.append(row)
 

@@ -11,6 +11,11 @@ from flowbench.exceptions import DatasetFormatError
 from flowbench.io.flow_io import read_flo
 from flowbench.io.images import load_image_rgb, validate_image_pair
 
+OFFICIAL_SPLIT_URL = (
+    "https://lmb.informatik.uni-freiburg.de/resources/datasets/"
+    "FlyingChairs/FlyingChairs_train_val.txt"
+)
+
 
 @dataclass(frozen=True)
 class _ChairsEntry:
@@ -41,7 +46,11 @@ class FlyingChairsDataset(BaseFlowDataset):
             )
         self.root = Path(root)
         self.split = split
-        self.split_file = Path(split_file) if split_file is not None else None
+        if split_file is not None:
+            self.split_file: Path | None = Path(split_file)
+        else:
+            candidate = self.root.parent / "FlyingChairs_train_val.txt"
+            self.split_file = candidate if candidate.is_file() else None
 
         if not self.root.is_dir():
             raise DatasetFormatError(f"FlyingChairs data directory not found: {self.root}")
@@ -50,25 +59,50 @@ class FlyingChairsDataset(BaseFlowDataset):
         if not flo_files:
             raise DatasetFormatError(f"No '*_flow.flo' files found under {self.root}")
 
+        self._total_available = len(flo_files)
+        self._train_split_count: int | None = None
+        self._val_split_count: int | None = None
+
         split_labels: list[int] | None = None
-        if split in ("train", "val"):
-            if self.split_file is None or not self.split_file.is_file():
+        if split in ("train", "val") or (self.split_file is not None and self.split_file.is_file()):
+            if split in ("train", "val") and (
+                self.split_file is None or not self.split_file.is_file()
+            ):
                 raise DatasetFormatError(
-                    f"FlyingChairs split file required for split='{split}': {self.split_file}"
+                    f"FlyingChairs split file required for split='{split}': {self.split_file}. "
+                    f"Download from {OFFICIAL_SPLIT_URL} or run "
+                    "`python scripts/prepare_flying_chairs.py --download-split-file`."
                 )
-            with self.split_file.open("r", encoding="utf-8") as handle:
-                split_labels = [int(line.strip()) for line in handle if line.strip()]
-            if len(split_labels) != len(flo_files):
-                raise DatasetFormatError(
-                    f"Split file length ({len(split_labels)}) does not match "
-                    f"number of flow files ({len(flo_files)})."
-                )
+            if self.split_file is not None and self.split_file.is_file():
+                with self.split_file.open("r", encoding="utf-8") as handle:
+                    raw_lines = [line.strip() for line in handle if line.strip()]
+                try:
+                    split_labels = [int(line) for line in raw_lines]
+                except ValueError as exc:
+                    raise DatasetFormatError(
+                        f"Non-integer entry in FlyingChairs split file '{self.split_file}': {exc}"
+                    ) from exc
+
+                invalid_vals = sorted(set(split_labels) - {train_label, val_label})
+                if invalid_vals:
+                    raise DatasetFormatError(
+                        f"Unexpected split labels {invalid_vals} in '{self.split_file}'; "
+                        f"expected only {train_label} (train) and {val_label} (val)."
+                    )
+                if len(split_labels) != len(flo_files):
+                    raise DatasetFormatError(
+                        f"Split file length ({len(split_labels)}) does not match "
+                        f"number of flow files ({len(flo_files)})."
+                    )
+                self._train_split_count = sum(1 for v in split_labels if v == train_label)
+                self._val_split_count = sum(1 for v in split_labels if v == val_label)
 
         target_label = train_label if split == "train" else val_label
         entries: list[_ChairsEntry] = []
         for idx, flo_path in enumerate(flo_files):
-            if split_labels is not None and split_labels[idx] != target_label:
-                continue
+            if split in ("train", "val") and split_labels is not None:
+                if split_labels[idx] != target_label:
+                    continue
             sample_id = flo_path.name.replace("_flow.flo", "")
             img1_path = self.root / f"{sample_id}_img1.ppm"
             img2_path = self.root / f"{sample_id}_img2.ppm"
@@ -102,6 +136,11 @@ class FlyingChairsDataset(BaseFlowDataset):
         img2 = load_image_rgb(entry.img2_path)
         validate_image_pair(img1, img2)
         flow_gt, valid_mask = read_flo(entry.flo_path)
+        if flow_gt.shape[:2] != img1.shape[:2]:
+            raise DatasetFormatError(
+                f"FlyingChairs shape mismatch for {entry.sample_id}: "
+                f"img={img1.shape[:2]} vs flow={flow_gt.shape[:2]}"
+            )
         return FlowSample(
             sample_id=entry.sample_id,
             dataset=self.name,
@@ -120,4 +159,7 @@ class FlyingChairsDataset(BaseFlowDataset):
             "root": str(self.root),
             "split_file": str(self.split_file) if self.split_file else None,
             "num_samples": len(self._entries),
+            "total_available_pairs": self._total_available,
+            "train_split_count": self._train_split_count,
+            "val_split_count": self._val_split_count,
         }

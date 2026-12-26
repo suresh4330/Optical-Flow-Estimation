@@ -62,7 +62,7 @@ class FlowTrainTransform:
 
     def __init__(self, config: PairedTransformConfig, *, seed: int | None = None) -> None:
         self.cfg = config
-        self._rng = random.Random(seed)
+        self._explicit_seed = seed
 
     def __call__(
         self,
@@ -75,7 +75,9 @@ class FlowTrainTransform:
         dis_bwd: np.ndarray | None = None,
         rng: random.Random | None = None,
     ) -> dict[str, np.ndarray | None]:
-        gen = rng if rng is not None else self._rng
+        # Use module-level `random` when `rng` is omitted so PyTorch DataLoader workers
+        # seeded via `worker_init_fn` receive distinct augmentation streams.
+        gen: random.Random = rng if rng is not None else random  # type: ignore[assignment]
 
         i1, i2 = img1, img2
         gt = flow_gt.astype(np.float32, copy=True)

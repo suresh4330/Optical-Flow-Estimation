@@ -12,9 +12,9 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-from flowbench.config import PathsConfig, load_yaml
+from flowbench.config import PathsConfig, deep_merge, load_yaml
 from flowbench.data.base import BaseFlowDataset, build_dataset
-from flowbench.device import get_cuda_peak_memory_mb, reset_cuda_peak_memory
+from flowbench.device import get_cuda_peak_memory_mb, get_process_rss_mb, reset_cuda_peak_memory
 from flowbench.evaluation.metrics import evaluate_flow_pair
 from flowbench.evaluation.photometric import compute_warped_photometric_metrics
 from flowbench.evaluation.stats import summarize_numeric
@@ -40,6 +40,7 @@ def evaluate_estimator_on_dataset(
     estimator.prepare()
     dev = torch.device(estimator.metadata.device)
     first = dataset[0]
+    rss_before = get_process_rss_mb()
     estimator.warmup(
         height=first.img1.shape[0],
         width=first.img1.shape[1],
@@ -71,6 +72,9 @@ def evaluate_estimator_on_dataset(
             "estimator_name": estimator.metadata.name,
             "family": estimator.metadata.family,
             "device": estimator.metadata.device,
+            "precision": estimator.metadata.precision,
+            "total_params": int(estimator.metadata.total_params),
+            "trainable_params": int(estimator.metadata.trainable_params),
             "dataset": dataset.name,
             "split": dataset.split,
             "sample_id": sample.sample_id,
@@ -79,6 +83,8 @@ def evaluate_estimator_on_dataset(
             "width": int(sample.img1.shape[1]),
             "core_time_ms": float(pred.core_time_ms),
             "end_to_end_ms": float(pred.end_to_end_ms),
+            "fps_core": float(1000.0 / pred.core_time_ms) if pred.core_time_ms > 0.0 else float("nan"),
+            "fps_e2e": float(1000.0 / pred.end_to_end_ms) if pred.end_to_end_ms > 0.0 else float("nan"),
             "is_zero_shot": estimator.metadata.is_zero_shot_for(dataset.name),
         }
         row.update(
@@ -103,7 +109,10 @@ def evaluate_estimator_on_dataset(
 
     df = pd.DataFrame(records)
     peak_vram = get_cuda_peak_memory_mb(dev)
-    summary = _summarize_pair_df(df, estimator, dataset.name, peak_vram_mb=peak_vram)
+    rss_delta = max(0.0, get_process_rss_mb() - rss_before)
+    summary = _summarize_pair_df(
+        df, estimator, dataset.name, peak_vram_mb=peak_vram, rss_delta_mb=rss_delta
+    )
     return df, summary
 
 
@@ -113,6 +122,7 @@ def _summarize_pair_df(
     dataset_name: str,
     *,
     peak_vram_mb: float | None = None,
+    rss_delta_mb: float | None = None,
 ) -> dict[str, Any]:
     metric_cols = [
         c
@@ -120,6 +130,9 @@ def _summarize_pair_df(
             "aepe",
             "aae_deg",
             "fl_all",
+            "acc_1px_pct",
+            "acc_3px_pct",
+            "acc_5px_pct",
             "epe_noc",
             "epe_occ",
             "epe_s0_10",
@@ -149,6 +162,7 @@ def _summarize_pair_df(
         "dataset": dataset_name,
         "num_pairs": int(len(df)),
         "peak_vram_mb": peak_vram_mb,
+        "rss_delta_mb": rss_delta_mb,
         "fps_core_median": float(1000.0 / core_med) if core_med > 0.0 else float("nan"),
         "fps_e2e_median": float(1000.0 / e2e_med) if e2e_med > 0.0 else float("nan"),
         "metrics": stats_out,
@@ -166,6 +180,8 @@ def run_benchmark_suite(
     only_datasets: list[str] | None = None,
     max_samples_override: int | None = None,
     skip_missing_weights: bool = True,
+    method_overrides: dict[str, dict[str, Any]] | None = None,
+    global_param_overrides: dict[str, Any] | None = None,
 ) -> Path:
     """Execute full benchmark YAML suite and persist manifests + CSV/JSON results."""
     bench_cfg = load_yaml(benchmark_cfg_path)
@@ -178,6 +194,20 @@ def run_benchmark_suite(
     eff_run_id = run_id or f"{bench_cfg.get('experiment_name', 'benchmark')}_{timestamp}"
     out_dir = paths.results_root / "runs" / eff_run_id
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Write manifest upfront so provenance survives mid-run Colab disconnects.
+    manifest = build_run_manifest(
+        run_id=eff_run_id,
+        project_root=project_root,
+        config={
+            "benchmark": bench_cfg,
+            "paths": paths.model_dump(mode="json"),
+            "global_param_overrides": global_param_overrides or {},
+        },
+        seed=seed,
+        extra={"datasets": [], "skipped": [], "status": "running"},
+    )
+    save_run_manifest(manifest, out_dir / "run_manifest.json")
 
     prof = bench_cfg.get("profiling") or {}
     all_dfs: list[pd.DataFrame] = []
@@ -197,19 +227,36 @@ def run_benchmark_suite(
             if max_samples_override is not None
             else ds_entry.get("max_samples")
         )
-        dataset = build_dataset(
-            ds_name,
-            paths.data_root,
-            ds_cfg,
-            split=str(ds_entry.get("split", "all")),
-            max_samples=int(max_n) if max_n is not None else None,
-        )
+        try:
+            dataset = build_dataset(
+                ds_name,
+                paths.data_root,
+                ds_cfg,
+                split=str(ds_entry.get("split", "all")),
+                max_samples=int(max_n) if max_n is not None else None,
+            )
+        except Exception as exc:
+            if skip_missing_weights:
+                logger.warning("Skipping dataset '%s': %s", ds_name, exc)
+                skipped.append({"method": "<all>", "dataset": ds_name, "reason": str(exc)})
+                continue
+            raise
         ds_manifests.append(dataset.manifest_summary())
 
         for m_entry in methods_spec:
             label = str(m_entry["label"])
             if only_methods and label not in only_methods:
                 continue
+            combined_overrides = deep_merge(
+                dict(m_entry.get("overrides") or {}),
+                dict(global_param_overrides or {}),
+            )
+            if method_overrides:
+                if label in method_overrides:
+                    combined_overrides = deep_merge(combined_overrides, method_overrides[label])
+                est_key = Path(m_entry["config"]).stem
+                if est_key in method_overrides:
+                    combined_overrides = deep_merge(combined_overrides, method_overrides[est_key])
             try:
                 est = create_estimator(
                     Path(project_root) / m_entry["config"],
@@ -217,7 +264,7 @@ def run_benchmark_suite(
                     device=str(m_entry.get("device", bench_cfg.get("device", "auto"))),
                     precision=str(m_entry.get("precision", bench_cfg.get("precision", "fp32"))),
                     paths=paths,
-                    param_overrides=m_entry.get("overrides"),
+                    param_overrides=combined_overrides,
                 )
                 est.prepare()
             except Exception as exc:
@@ -245,13 +292,10 @@ def run_benchmark_suite(
             with (out_dir / "summary_metrics.json").open("w", encoding="utf-8") as handle:
                 json.dump({"summaries": summaries, "skipped": skipped}, handle, indent=2, default=str)
 
-    manifest = build_run_manifest(
-        run_id=eff_run_id,
-        project_root=project_root,
-        config={"benchmark": bench_cfg, "paths": paths.model_dump(mode="json")},
-        seed=seed,
-        extra={"datasets": ds_manifests, "skipped": skipped},
-    )
+            manifest["extra"] = {"datasets": ds_manifests, "skipped": skipped, "status": "running"}
+            save_run_manifest(manifest, out_dir / "run_manifest.json")
+
+    manifest["extra"] = {"datasets": ds_manifests, "skipped": skipped, "status": "completed"}
     save_run_manifest(manifest, out_dir / "run_manifest.json")
     logger.info("Benchmark artifacts saved under %s", out_dir)
     return out_dir

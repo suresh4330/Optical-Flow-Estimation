@@ -2,7 +2,7 @@
 
 **Kosha Labs Technical Assignment** — Research-grade benchmark comparing classical optical flow algorithms against deep neural models and an original **Hybrid DIS + CNN Optical Flow Refinement** architecture.
 
-> **Experimental Integrity Notice:** No benchmark numbers have been fabricated or pre-filled. All tables below remain `PENDING` until real datasets are evaluated on hardware (planned on **Google Colab NVIDIA T4 GPU**) and verified `run_manifest.json` + CSV artifacts are generated.
+> **Experimental Integrity Notice:** No training or benchmark numbers have been fabricated or pre-filled. All experimental tables remain `PENDING` until Phase 6 runs complete on a **Google Colab NVIDIA T4 GPU** and produce verified `run_manifest.json`, `per_pair_metrics.csv`, and `summary_metrics.json` artifacts.
 
 ---
 
@@ -10,11 +10,11 @@
 
 | Method | Family | Implementation | Execution Device | Pretraining / Domain Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Farneback** | Classical | OpenCV (`calcOpticalFlowFarneback`), default & tuned | CPU | Training-free |
+| **Farnebäck** | Classical | OpenCV (`calcOpticalFlowFarneback`), `default` & `large_motion` | CPU | Training-free |
 | **DIS** | Classical | OpenCV (`DISOpticalFlow.create`), `ULTRAFAST` / `FAST` / `MEDIUM` | CPU | Training-free |
-| **PWC-Net** | Deep | Pure-PyTorch Sun et al. (2018) / `sniklaus/pytorch-pwc`-compatible (no CuPy) | CPU / CUDA | Strict key-mapping loader; opt-in external weights |
-| **RAFT** | Deep | Torchvision `raft_large` & `raft_small` | CPU / CUDA | `C_T_V2` tagged **zero-shot**; `DEFAULT` tagged **in-domain** on Sintel/KITTI |
-| **Hybrid DIS + CNN** | Hybrid *(Original)* | Compact zero-init Residual U-Net conditioned on DIS flow, warped photometric residual, Sobel edges, FB consistency cue, optional confidence gate & uncertainty head | CPU (DIS) + CPU/CUDA (CNN) | Trained on FlyingChairs (`22,232`/`640`); DIS prepass time included in end-to-end FPS |
+| **PWC-Net** | Deep | Pure-PyTorch Sun et al. (2018) / `sniklaus/pytorch-pwc`-compatible (no CuPy) | CPU / CUDA | Strict key-mapping loader + SHA-256; opt-in external weights |
+| **RAFT** | Deep | Torchvision `raft_large` & `raft_small` | CPU / CUDA | `C_T_V2` tagged **zero-shot**; `DEFAULT` tagged **in-domain** on Sintel/KITTI; SHA-256 logged |
+| **Hybrid DIS + CNN** | Hybrid *(Original)* | Zero-init Residual U-Net conditioned on DIS flow, warped photometric residual, Sobel edges, FB consistency cue, optional confidence gate & uncertainty head | CPU (DIS) + CPU/CUDA (CNN) | Trained on official FlyingChairs split (`22,232` / `640`); DIS prepass included in `end_to_end_ms`; architecture auto-synced from `best.pt` |
 
 ---
 
@@ -22,27 +22,29 @@
 
 1. **Physics-informed conditioning:** Feeds `I1`, backward-warped `W(I2, f_0)`, photometric residual `I1 - W(I2, f_0)`, normalized initial DIS flow `f_0`, Sobel edge magnitude `|∇I1|`, and optional Sundaram et al. forward-backward consistency error/mask from a reverse DIS pass.
 2. **Zero-initialized residual head:** At step 0, `f_hat = f_0 + alpha * 0 == f_0` exactly, starting optimization monotonically from the DIS baseline.
-3. **Lightweight & T4-friendly:** GroupNorm + SiLU + bilinear upsampling (~1–2M params depending on `base_channels`), trained in FP16 AMP with `OneCycleLR`.
+3. **Lightweight & T4-friendly:** GroupNorm + SiLU + bilinear upsampling (~1–2M params depending on `base_channels`), trained in FP16 AMP with `OneCycleLR` and full RNG + early-stopping resume state.
 4. **Ablatable components** (`configs/ablations_hybrid.yaml`): photometric residual, edge + FB cues, confidence gate `alpha ∈ (0, 1)`, motion-boundary weighted Charbonnier EPE + edge-aware smoothness, 2-iteration cascaded warping, and optional heteroscedastic uncertainty `log(σ²)`.
 
 ---
 
-## Quick Start
+## Setup
 
-### 1. Local Windows Environment (Development, Unit Tests & Classical Smoke Runs)
+### 1. Local Windows Machine (Development, Unit Tests & Classical Smoke Runs)
+
+> Do **not** download multi-GB datasets (`FlyingChairs`, `Sintel`, `KITTI`) onto OneDrive or a low-RAM laptop.
 
 ```powershell
-# Install package without overwriting local PyTorch
+# Editable install (preserves local PyTorch)
 pip install -e . --no-build-isolation --no-deps
 
-# Verify Python, PyTorch/CUDA, OpenCV, RAM, and external paths
+# Inspect environment, hardware, and external paths
 python scripts/verify_env.py
 
-# Run unit tests (synthetic analytical fixtures only; no downloads)
+# Run full unit test suite (synthetic fixtures only; no downloads)
 pytest
 ```
 
-Copy `.env.example` to `.env` to keep datasets, pretrained weights, and caches **outside OneDrive and outside git**:
+Copy `.env.example` to `.env` (gitignored) to keep external directories outside OneDrive and outside Git:
 
 ```env
 FLOW_DATA_DIR=C:/ml_data/optical_flow/datasets
@@ -53,8 +55,62 @@ FLOW_RESULTS_DIR=C:/ml_data/optical_flow/results
 
 ### 2. Google Colab NVIDIA T4 (Training & Full GPU Benchmarks)
 
-1. Open [notebooks/01_colab_train_hybrid_dis_cnn.ipynb](notebooks/01_colab_train_hybrid_dis_cnn.ipynb) to mount Drive, install `requirements/colab.txt` (preserving Colab's CUDA `torch`/`torchvision`), optionally cache DIS flows, and train/resume `HybridDISRefiner` with FP16 AMP.
-2. Open [notebooks/02_colab_benchmark_suite.ipynb](notebooks/02_colab_benchmark_suite.ipynb) to evaluate all methods on MPI-Sintel (`clean` & `final`) and KITTI Flow 2015, then generate Markdown/LaTeX tables, Pareto plots, breakdown charts, and paired Wilcoxon tests.
+Use **fast local Colab SSD** (`/content/datasets`, `/content/cache`) for large raw archives and optional DIS flow caches, and **persistent Google Drive** (`/content/drive/MyDrive/optical_flow/{weights,results}`) for checkpoints, `TORCH_HOME`, CSV logs, and figures. *(Free Google Drive is 15 GB and cannot hold extracted FlyingChairs ~30.63 GB.)*
+
+#### Step A — Train Hybrid DIS + CNN (`notebooks/01_colab_train_hybrid_dis_cnn.ipynb`)
+
+1. Open [notebooks/01_colab_train_hybrid_dis_cnn.ipynb](notebooks/01_colab_train_hybrid_dis_cnn.ipynb) on a **T4 GPU** runtime.
+2. Mount Drive, clone/pull this repo, install `requirements/colab.txt` (does **not** overwrite Colab's CUDA `torch`/`torchvision`), and run `pip install -e . --no-build-isolation --no-deps`.
+3. Inspect and extract `/content/FlyingChairs.zip` (~30.63 GB) onto local SSD and validate the official split (`22,232` train / `640` val):
+   ```bash
+   python scripts/prepare_flying_chairs.py --zip-path /content/FlyingChairs.zip --inspect-only
+   python scripts/prepare_flying_chairs.py \
+       --zip-path /content/FlyingChairs.zip \
+       --output-dir /content/datasets/FlyingChairs_release \
+       --download-split-file
+   ```
+   *(`--download-split-file` fetches only the ~45 KB official `FlyingChairs_train_val.txt` if missing inside the ZIP. Pass `--remove-zip-after-verify` only if disk space is tight and verification passed.)*
+4. Run a quick 1-epoch smoke check (`--epochs 1 --max-train-samples 64 --max-val-samples 16 --no-dis-cache`), optional DIS cache (`scripts/cache_dis_flows.py`), then full training (`scripts/train_hybrid.py --config configs/train_hybrid.yaml --num-workers 2`).
+5. Resume cleanly after any Colab disconnect with `--resume .../last.pt` (restores model, optimizer, scheduler, AMP scaler, early-stopping counters, CSV headers, and RNG states).
+
+#### Step B — Benchmark Suite & Report Assets (`notebooks/02_colab_benchmark_suite.ipynb`)
+
+1. Place **MPI-Sintel** (`clean`, `final`, `flow`, `occlusions`, `invalid`) and **KITTI Flow 2015** (`image_2`, `flow_occ`, `flow_noc`, `obj_map`) under `$FLOW_DATA_DIR` (`/content/datasets/`).
+2. Run the unified benchmark suite without manually editing YAML configs:
+   ```bash
+   python scripts/run_benchmark.py \
+       --config configs/benchmark_full.yaml \
+       --hybrid-checkpoint /content/drive/MyDrive/optical_flow/weights/hybrid_runs/hybrid_dis_cnn_flying_chairs/best.pt \
+       --pwc-weights /content/drive/MyDrive/optical_flow/weights/pwc_net/network-default.pytorch \
+       --allow-download
+   ```
+   *(Verify upstream license terms for `network-default.pytorch` before downloading/redistributing. Omit `--allow-download` once weights are cached in Google Drive `TORCH_HOME`.)*
+3. Generate verified Markdown/LaTeX tables, Pareto curves, regime breakdowns, training curves, optional ablation deltas, and paired Wilcoxon tests:
+   ```bash
+   python scripts/generate_report_assets.py \
+       --run-dir "<RUN_DIR>" \
+       --training-csv "<WEIGHTS_DIR>/hybrid_runs/hybrid_dis_cnn_flying_chairs/training_log.csv" \
+       --ablation-csv "<WEIGHTS_DIR>/ablations_hybrid/ablation_summary.csv"
+   ```
+
+---
+
+## Experiment Methodology & Logged Metrics
+
+- **Accuracy Metrics:**
+  - `AEPE` / `EPE` (px): masked Euclidean endpoint error over valid finite pixels.
+  - `AAE` (deg): Barron/Baker angular error with `+1` homogeneous temporal component.
+  - **Accuracy thresholds:** `acc_1px_pct`, `acc_3px_pct`, `acc_5px_pct` (`%` of valid pixels with `EPE < 1, 3, 5 px`).
+  - `Fl-all` (`%`): KITTI outlier rate (`EPE > 3.0 px` **and** `EPE / ||gt|| > 0.05`, safe for zero GT magnitude).
+  - **Regime breakdowns:** Sintel `noc`/`occ`, speed (`s0–10`, `s10–40`, `s40+`), boundary (`d0–10` vs. interior); KITTI `noc`/`occ`, `bg`/`fg`; plus warped photometric `RMSE`/`PSNR`/`SSIM` and optional FB-consistency error.
+- **Efficiency & Complexity Logging:**
+  - Warm-up passes excluded; separate `core_time_ms` (`torch.cuda.Event` on GPU) and `end_to_end_ms` (wall-clock incl. transfers and **full DIS forward/backward prepass for Hybrid**).
+  - `fps_core`, `fps_e2e`, median FPS, `peak_vram_mb` (CUDA), `rss_delta_mb` (CPU RSS), `total_params`, `trainable_params`, precision, and explicit CPU vs. GPU device tags.
+- **Statistical Rigor & Reproducibility:**
+  - Per-pair CSV logs (`per_pair_metrics.csv`) + aggregated `summary_metrics.json` (mean, std, median, IQR, P95).
+  - Paired bootstrap 95% CIs and two-sided Wilcoxon signed-rank tests (`hybrid vs dis_medium/dis_fast`, `raft_large_zs vs pwc_net/dis_medium`, `raft_large_indomain vs raft_large_zs`).
+  - `run_manifest.json` written **upfront** (survives mid-run disconnects) capturing git hash, seed, hardware fingerprint, library versions, dataset split summaries, and checkpoint SHA-256 digests.
+- **Leakage Prevention:** Official FlyingChairs `22,232`/`640` split verified before training; MPI-Sintel splits strictly by sequence; KITTI 2015 evaluated at native resolution only; `RAFT C_T_V2` tagged `zero-shot` and `RAFT DEFAULT` tagged `in-domain`.
 
 ---
 
@@ -62,27 +118,21 @@ FLOW_RESULTS_DIR=C:/ml_data/optical_flow/results
 
 | Dataset | Split / Domain | Status |
 | :--- | :--- | :--- |
-| MPI-Sintel Clean | Full training set (zero-shot for Chairs/Things models; *in-domain* flagged for `RAFT DEFAULT`) | `PENDING (not yet executed)` |
-| MPI-Sintel Final | Full training set | `PENDING (not yet executed)` |
-| KITTI Flow 2015 | Sparse LiDAR/CAD GT (`Fl-all`, `Fl-noc`, `Fl-occ`, `Fl-bg`, `Fl-fg`) | `PENDING (not yet executed)` |
-| Hybrid DIS + CNN Ablations (`v0`–`v6`) | FlyingChairs official val split (`640` pairs) | `PENDING (not yet executed)` |
+| MPI-Sintel Clean | Full training set (`zero-shot` vs. *in-domain* tagged) | `PENDING (run in Colab T4)` |
+| MPI-Sintel Final | Full training set | `PENDING (run in Colab T4)` |
+| KITTI Flow 2015 | Sparse LiDAR/CAD GT (`Fl-all`, `noc`/`occ`, `bg`/`fg`) | `PENDING (run in Colab T4)` |
+| Hybrid DIS + CNN Training | FlyingChairs official split (`22,232` train / `640` val) | `PENDING (run in Colab T4)` |
+| Hybrid Ablations (`v0`–`v6`) | FlyingChairs official val split (`640` pairs) | `PENDING (run in Colab T4)` |
 
----
-
-## Metrics & Fairness Protocol
-
-- **Accuracy:** AEPE (px), Barron/Baker AAE (deg, `+1` temporal component), KITTI `Fl-all` (`EPE > 3.0 px` AND `EPE / ||gt|| > 0.05`), Sintel `noc`/`occ`, speed regimes (`s0–10`, `s10–40`, `s40+`), boundary proximity (`d0–10`), KITTI `bg`/`fg`.
-- **Timing:** Discarded warm-up runs; separate `core_time_ms` (`torch.cuda.Event` on GPU) and `end_to_end_ms` (including preprocessing, transfers, and **full DIS prepass for Hybrid**). CPU vs. GPU devices are explicitly labeled in every table and plot.
-- **Statistics:** Per-pair CSV logs, mean ± std, median/IQR, paired bootstrap 95% CIs, and two-sided Wilcoxon signed-rank tests.
-- **Reproducibility:** Global seeding, strict sequence-level Sintel splits, SHA-256 weight checks, and `run_manifest.json` per run.
-- **Data/Weight Separation:** `.gitignore` blocks all datasets, `.flo`/`.png`/`.ppm` binaries, `.pth`/`.pt`/`.pytorch` checkpoints, caches, and raw outputs.
+### Reporting Verified Results
+After Colab Phase 6 runs finish, copy only lightweight summaries (`run_manifest.json`, `summary_metrics.json`, `report_assets/tables/*.{md,tex}`, `report_assets/figures/*.png`) into `results/` and replace the `PENDING` table above directly from `*_summary.md` (with hardware specs, commit hash, and exact `zero-shot`/`in-domain` tags). Never commit datasets, `.env*` credentials, `.pt`/`.pth`/`.pytorch` checkpoints, caches, or raw arrays (enforced in `.gitignore`).
 
 ---
 
 ## Repository Layout
 
-- `src/flowbench/` — modular package (`io`, `data`, `ops`, `methods/{classical,deep,hybrid}`, `evaluation`, `training`, `visualization`, `config`, `reproducibility`, `device`, `cli`)
+- `src/flowbench/` — modular package (`io`, `data` incl. `flying_chairs_prep.py`, `ops`, `methods/{classical,deep,hybrid}`, `evaluation`, `training`, `visualization`, `config`, `reproducibility`, `device`, `cli`)
 - `configs/` — YAML experiment, dataset, method, training, ablation, and benchmark specifications
-- `scripts/` — thin CLI entry points (`verify_env.py`, `cache_dis_flows.py`, `train_hybrid.py`, `run_ablations.py`, `run_benchmark.py`, `generate_report_assets.py`)
-- `notebooks/` — thin Colab T4 orchestration notebooks
-- `tests/` — analytical unit tests covering I/O, warping/transforms, metrics, pure-PyTorch correlation, Hybrid zero-init identity, datasets, and plotting
+- `scripts/` — thin CLI entry points (`verify_env.py`, `prepare_flying_chairs.py`, `cache_dis_flows.py`, `train_hybrid.py`, `run_ablations.py`, `run_benchmark.py`, `generate_report_assets.py`)
+- `notebooks/` — thin Colab T4 orchestration notebooks (`01_colab_train_hybrid_dis_cnn.ipynb`, `02_colab_benchmark_suite.ipynb`)
+- `tests/` — analytical unit tests covering I/O, FlyingChairs zip/split prep, warping/transforms/worker RNG, metrics + accuracy thresholds, pure-PyTorch correlation, Hybrid zero-init identity & checkpoint auto-sync, resume/early-stopping, manifest/profiling logging, and headless visualization

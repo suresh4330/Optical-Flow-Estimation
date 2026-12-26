@@ -18,6 +18,7 @@ from flowbench.io.flow_io import flow_torch_to_np
 from flowbench.io.images import validate_image_pair
 from flowbench.methods.base import BaseFlowEstimator, EstimatorMetadata, FlowPrediction
 from flowbench.ops.geometry import pad_to_multiple, unpad_tensor
+from flowbench.reproducibility import compute_sha256
 
 
 def _weights_training_domain(variant: str, weights_name: str | None) -> str | None:
@@ -89,14 +90,18 @@ class RAFTEstimator(BaseFlowEstimator):
         if self._model is not None:
             return
         if self.weights_root is not None:
-            os.environ.setdefault("TORCH_HOME", str(self.weights_root / "torch_hub"))
+            hub_root = self.weights_root / "torch_hub"
+            hub_root.mkdir(parents=True, exist_ok=True)
+            os.environ["TORCH_HOME"] = str(hub_root)
+            torch.hub.set_dir(str(hub_root))
 
         weights_enum = self._resolve_weights_enum()
-        if weights_enum is not None and not self.allow_download:
+        cached_path: Path | None = None
+        if weights_enum is not None:
             hub_dir = Path(torch.hub.get_dir()) / "checkpoints"
             expected_file = Path(weights_enum.url).name
             cached_path = hub_dir / expected_file
-            if not cached_path.is_file():
+            if not self.allow_download and not cached_path.is_file():
                 raise CheckpointMismatchError(
                     f"RAFT weights '{expected_file}' not cached at '{cached_path}'. "
                     "Enable allow_download=true on Colab or pre-populate TORCH_HOME/checkpoints."
@@ -108,13 +113,15 @@ class RAFTEstimator(BaseFlowEstimator):
         self._model = model
         self._transforms = weights_enum.transforms() if weights_enum is not None else None
 
+        ckpt_sha = compute_sha256(cached_path) if (cached_path is not None and cached_path.is_file()) else None
         total_p, train_p = count_parameters(model)
         self.metadata = EstimatorMetadata(
             **{
                 **self.metadata.__dict__,
                 "total_params": total_p,
                 "trainable_params": train_p,
-                "checkpoint_path": Path(weights_enum.url).name if weights_enum is not None else None,
+                "checkpoint_path": str(cached_path) if (cached_path is not None and cached_path.is_file()) else None,
+                "checkpoint_sha256": ckpt_sha,
             }
         )
 

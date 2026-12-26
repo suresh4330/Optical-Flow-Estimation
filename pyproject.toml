@@ -42,6 +42,7 @@ colab = [
 
 [project.scripts]
 flowbench-verify = "flowbench.cli:verify_env_cli"
+flowbench-prepare-chairs = "flowbench.cli:prepare_flying_chairs_cli"
 flowbench-benchmark = "flowbench.cli:run_benchmark_cli"
 flowbench-train = "flowbench.cli:train_hybrid_cli"
 flowbench-ablate = "flowbench.cli:run_ablations_cli"
