@@ -2,7 +2,7 @@
 
 **Kosha Labs Technical Assignment** — Research-grade benchmark comparing classical optical flow algorithms against deep neural models and an original **Hybrid DIS + CNN Optical Flow Refinement** architecture.
 
-> **Experimental Integrity Notice:** No training or benchmark numbers have been fabricated or pre-filled. All experimental tables remain `PENDING` until Phase 6 runs complete on a **Google Colab NVIDIA T4 GPU** and produce verified `run_manifest.json`, `per_pair_metrics.csv`, and `summary_metrics.json` artifacts.
+> **Experimental Integrity Notice:** No training or benchmark numbers have been fabricated or pre-filled. Verified real **CPU** benchmark tables are now populated below for **FlyingChairs held-out `val512` (`n = 512`)**, **MPI-Sintel Clean (`23` sequences)**, **MPI-Sintel Final (`23` sequences)**, and **KITTI Flow 2015 (`n = 25` aligned + `n = 200` classical)**, alongside the T4 `pilot_2048` training log. Remaining runs (PWC-Net external weights, `RAFT-Large` on `val512`, full Sintel `1,041` / `in-domain` RAFT, Colab T4 GPU latency/VRAM profiling, full 40-epoch training, and `v0`–`v6` ablations) stay explicitly marked `PENDING`.
 
 ---
 
@@ -139,12 +139,24 @@ Manual / granular suite commands:
 
 | Dataset | Split / Domain | Status |
 | :--- | :--- | :--- |
-| **KITTI Flow 2015 (All 4 Required Families — 8 Variants)** | Aligned `n=25` pairs (`000000..000024`), CPU (`sample_ids_sha256`: `016ce789…bf449`) | **Verified** — Farnebäck, DIS, `Hybrid pilot_2048`, & RAFT `C_T_V2` ([results/tables/kitti_2015_summary.md](results/tables/kitti_2015_summary.md)) |
-| **KITTI Flow 2015 (Classical Full Set)** | Full official `n=200` pairs, CPU (`8589e20`) | **Verified** — ([results/tables/kitti_2015_classical_n200_summary.md](results/tables/kitti_2015_classical_n200_summary.md)) |
-| **FlyingChairs Pilot (`pilot_2048`)** | 2,048 train / 128 val (`0..127`), 3 epochs (T4) | **Verified from `training_log.csv`** (AEPE `3.5487` vs. DIS `4.1512`; Fl-all `15.04%` vs. `17.31%`); **not a held-out benchmark** |
-| FlyingChairs Held-Out (`512` pairs) | Official val indices `128..639` (excludes pilot 128) | `PENDING (run Notebook 02 in Colab T4)` |
-| MPI-Sintel Clean & Final | Full training set (`zero-shot` vs. *in-domain* tagged) | `PENDING (dataset unconfirmed / Colab T4 pending)` |
-| PWC-Net & Hybrid Full Training / Ablations (`v0`–`v6`) | External weights / `22,232` / `640` | `PENDING` |
+| **FlyingChairs Held-Out (`val512`)** | Official val indices `128..639` (`02591..22867`, `512/512` pairs), CPU (`sha256: 37b9f01b…fcafd`) | **Verified** — Farnebäck, DIS, `Hybrid pilot_2048`, `RAFT-Small C_T_V2` ([flying_chairs_summary.md](results/tables/flying_chairs_summary.md)) |
+| **MPI-Sintel Clean** | `23/23` official sequences (1 mid-frame/seq), zero-shot, CPU | **Verified** — All 8 variants ([sintel_clean_summary.md](results/tables/sintel_clean_summary.md)) |
+| **MPI-Sintel Final** | `23/23` official sequences (1 mid-frame/seq), zero-shot, CPU | **Verified** — All 8 variants ([sintel_final_summary.md](results/tables/sintel_final_summary.md)) |
+| **KITTI Flow 2015 (All 4 Families — 8 Variants)** | Aligned `n=25` pairs (`000000..000024`), zero-shot, CPU (`sha256: 016ce789…bf449`) | **Verified** — ([kitti_2015_summary.md](results/tables/kitti_2015_summary.md)) |
+| **KITTI Flow 2015 (Classical Full Set)** | Full official `n=200` pairs, CPU | **Verified** — ([kitti_2015_classical_n200_summary.md](results/tables/kitti_2015_classical_n200_summary.md)) |
+| **FlyingChairs Pilot (`pilot_2048`)** | 2,048 train / 128 val (`0..127`), 3 epochs (T4) | **Verified from `training_log.csv`** (`3.5487` vs. DIS `4.1512 px`; not held-out) |
+| PWC-Net, `RAFT-Large` on `val512`, full Sintel `1,041`, T4 GPU profiling, full 40-ep training & `v0`–`v6` ablations | External weights / Colab T4 | `PENDING` |
+
+### Cross-Dataset Executive Summary (Real Verified CPU Benchmarks)
+
+| Dataset | Scope / Domain | `dis_medium` AEPE | `hybrid_pilot_2048` AEPE | `Δ = Hybrid − DIS` | Wilcoxon `p` | `raft_small` AEPE | `raft_large` AEPE |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **FlyingChairs `val512`** | `n = 512` held-out (`in-domain`) | `4.691 px` | **`3.998 px`** | **`−0.6928 px`** | **`1.302e-64`** | `2.125 px` | `PENDING` |
+| **MPI-Sintel Clean** | `n = 23` seq (`zero-shot`) | `6.226 px` | **`5.972 px`** | **`−0.2533 px`** | `0.3765` *(vs `dis_fast`: `6.39e-04`)* | `3.255 px` | `2.595 px` |
+| **MPI-Sintel Final** | `n = 23` seq (`zero-shot`) | `8.157 px` | **`7.679 px`** | **`−0.4780 px`** | `0.0650` *(CI `[-1.022, -0.011]`)* | `5.823 px` | `5.368 px` |
+| **KITTI Flow 2015** | `n = 25` driving (`zero-shot`) | `7.124 px` | `8.546 px` | `+1.4220 px` | `1.192e-07` *(vs Farnebäck: `5.96e-08`)* | `3.265 px` | `2.421 px` |
+
+*(Key insight: Even trained for only 3 epochs on 2,048 FlyingChairs pairs, `hybrid_pilot_2048` significantly improves over its `DIS MEDIUM` anchor on held-out FlyingChairs `val512` and transfers positively zero-shot to both Sintel Clean and motion-blurred Sintel Final, saving up to `−6.72 px` on FlyingChairs `02591` and `−3.91 px` on Sintel Final `ambush_2`. It regresses `+1.42 px` vs. `DIS MEDIUM` only on large-motion real-world driving KITTI 2015, pinpointing domain shift. Full per-method tables, paired bootstrap CIs, and failure cases live in [results/tables/](results/tables/).)*
 
 ### Verified Real Benchmark Results — KITTI Flow 2015 (CPU, seed `42`)
 

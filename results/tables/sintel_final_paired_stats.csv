@@ -1,0 +1,15 @@
+Comparison (A − B),N Pairs,Mean Δaepe,95% Bootstrap CI,Wilcoxon p-value
+hybrid_pilot_2048 − dis_medium,23,-0.4780,"[-1.0215, -0.0107]",6.504e-02
+hybrid_pilot_2048 − dis_fast,23,-0.6404,"[-1.1285, -0.1928]",1.118e-03
+hybrid_pilot_2048 − farneback_default,23,-6.3444,"[-10.0141, -3.1749]",4.768e-07
+hybrid_pilot_2048 − farneback_tuned,23,-6.4826,"[-10.1640, -3.3446]",2.384e-07
+raft_large_zs − hybrid_pilot_2048,23,-2.3109,"[-4.5343, -0.4686]",1.279e-03
+raft_small_zs − hybrid_pilot_2048,23,-1.8556,"[-3.4183, -0.6205]",4.752e-04
+raft_large_zs − raft_small_zs,23,-0.4552,"[-1.6914, +0.5266]",3.267e-02
+raft_large_zs − dis_medium,23,-2.7889,"[-5.1837, -0.7727]",7.319e-05
+raft_large_zs − farneback_tuned,23,-8.7935,"[-14.4654, -4.1021]",2.384e-07
+raft_small_zs − dis_medium,23,-2.3337,"[-4.1849, -0.8164]",2.980e-04
+raft_small_zs − farneback_tuned,23,-8.3383,"[-13.4676, -4.1538]",2.384e-07
+dis_medium − farneback_default,23,-5.8663,"[-9.3889, -2.8663]",4.768e-07
+dis_medium − farneback_tuned,23,-6.0046,"[-9.5327, -3.0020]",2.384e-07
+dis_fast − farneback_default,23,-5.7039,"[-9.1786, -2.7372]",2.384e-06

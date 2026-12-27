@@ -1,0 +1,24 @@
+% Run status: completed_with_skips
+% Evaluation note: Sequence-stratified MPI-Sintel Clean evaluation: 23 pairs (1 deterministic mid-sequence frame from every one of the 23 official Sintel sequences) on Windows 11 8-core CPU (seed=42, n_warmup=3, native 436x1024 resolution). Both hybrid_pilot_2048 and RAFT C_T_V2 are zero-shot on Sintel. PWC-Net skipped (external weights unavailable; allow_download=false).
+% Skipped (not executed): pwc_net
+\begin{table}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lllcccccccc}
+\toprule
+Method & Device & Domain & Params & AEPE (px) & AAE (deg) & Fl-all (\%) & Acc$<$1px (\%) & Core FPS & E2E FPS & VRAM (MiB) \\
+\midrule
+farneback\_default & cpu & classical & 0 & 13.029 ± 20.512 & 27.73 ± 22.57 & 36.28 ± 34.60 & 54.5 ± 32.1 & 4.84 & 4.83 & -- \\
+farneback\_tuned & cpu & classical & 0 & 13.093 ± 20.458 & 28.94 ± 21.58 & 38.04 ± 34.21 & 51.1 ± 31.2 & 3.30 & 3.30 & -- \\
+dis\_ultrafast & cpu & classical & 0 & 7.624 ± 14.857 & 13.92 ± 10.49 & 19.76 ± 20.33 & 66.6 ± 23.9 & 129.83 & 121.60 & -- \\
+dis\_fast & cpu & classical & 0 & 6.848 ± 12.607 & 11.74 ± 8.26 & 17.29 ± 17.72 & 70.9 ± 22.0 & 66.43 & 64.01 & -- \\
+dis\_medium & cpu & classical & 0 & 6.226 ± 12.738 & 9.73 ± 8.50 & 15.18 ± 17.39 & 77.8 ± 19.7 & 17.27 & 17.08 & -- \\
+raft\_small\_zs & cpu & zero-shot & 0.99M & 3.255 ± 7.260 & 5.60 ± 2.81 & 8.63 ± 9.91 & 81.5 ± 16.0 & 0.25 & 0.25 & -- \\
+raft\_large\_zs & cpu & zero-shot & 5.26M & 2.595 ± 7.184 & 3.72 ± 3.05 & 5.17 ± 7.03 & 87.9 ± 11.4 & 0.05 & 0.05 & -- \\
+hybrid\_pilot\_2048 & cpu & zero-shot & 2.25M & 5.972 ± 12.712 & 9.29 ± 8.68 & 14.84 ± 17.01 & 77.7 ± 19.6 & 0.28 & 0.28 & -- \\
+\bottomrule
+\end{tabular}
+}
+\caption{Optical flow benchmark on sintel_clean}
+\label{tab:sintel_clean}
+\end{table}

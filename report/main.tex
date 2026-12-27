@@ -27,7 +27,7 @@ Classical vs.\ Deep Learning and Physics-Informed Hybrid DIS+CNN Refinement}
 \maketitle
 
 \begin{abstract}
-We design and evaluate a reproducible optical flow estimation benchmark comparing classical variational/search methods against modern deep neural architectures and an original \textbf{Hybrid DIS + CNN Optical Flow Refiner}. The suite directly satisfies the assignment criteria of at least two classical methods (\textbf{Farneb\"ack} and \textbf{DIS}) and at least two ML/DL methods (\textbf{RAFT} and \textbf{Hybrid DIS + CNN}, plus an optional pure-PyTorch \textbf{PWC-Net} wrapper), evaluated on public open-source datasets (\textbf{FlyingChairs}, \textbf{MPI-Sintel} Clean/Final, and \textbf{KITTI Flow 2015}). All experiments enforce strict data-leakage controls, explicit zero-shot vs.\ in-domain provenance tags, SHA-256 checkpoint auditing, device-aware timing (separating core compute from full end-to-end latency including classical prepasses), and non-parametric statistical testing. \textit{Integrity Notice:} All unverified benchmark tables remain explicitly marked \texttt{PENDING} until verified Google Colab NVIDIA T4 outputs populate \texttt{results/}; no experimental numbers have been fabricated.
+We design and evaluate a reproducible optical flow estimation benchmark comparing classical variational/search methods against modern deep neural architectures and an original \textbf{Hybrid DIS + CNN Optical Flow Refiner}. The suite directly satisfies the assignment criteria of at least two classical methods (\textbf{Farneb\"ack} and \textbf{DIS}) and at least two ML/DL methods (\textbf{RAFT} and \textbf{Hybrid DIS + CNN}, plus an optional pure-PyTorch \textbf{PWC-Net} wrapper), evaluated on public open-source datasets (\textbf{FlyingChairs}, \textbf{MPI-Sintel} Clean/Final, and \textbf{KITTI Flow 2015}). All experiments enforce strict data-leakage controls, explicit zero-shot vs.\ in-domain provenance tags, SHA-256 checkpoint auditing, device-aware timing (separating core compute from full end-to-end latency including classical prepasses), and non-parametric statistical testing. \textit{Integrity Notice:} Verified real CPU benchmark results are reported for FlyingChairs \texttt{val512} ($n=512$), MPI-Sintel Clean/Final (23 official sequences each), and KITTI Flow 2015 ($n=25$ aligned + $n=200$ classical); remaining unexecuted runs (PWC-Net weights, \texttt{raft\_large\_ct} on \texttt{val512}, full Sintel \texttt{1,041}, T4 GPU profiling, full 40-epoch training, and \texttt{v0}--\texttt{v6} ablations) remain explicitly marked \texttt{PENDING}. No experimental numbers have been fabricated.
 \end{abstract}
 
 \section{Assignment Alignment \& Scope}
@@ -38,9 +38,9 @@ We design and evaluate a reproducible optical flow estimation benchmark comparin
 \toprule
 Assignment Criterion & Implementation in \texttt{flowbench} & Execution Status \\
 \midrule
-2 Classical Methods & Farneb\"ack (\texttt{default}, \texttt{large\_motion}) \& DIS (\texttt{ULTRAFAST}/\texttt{FAST}/\texttt{MEDIUM}) & Implemented; unit-tested on CPU \\
-2+ ML/DL Methods & RAFT (\texttt{raft\_large}, \texttt{raft\_small}), Hybrid DIS+CNN (original), PWC-Net (optional) & Implemented; \texttt{pilot\_2048} trained on T4 \\
-Public Open-Source Datasets & FlyingChairs (\texttt{22,232}/\texttt{640}), MPI-Sintel (\texttt{clean}/\texttt{final}), KITTI 2015 & Adapters + CRC-verified prep ready \\
+2 Classical Methods & Farneb\"ack (\texttt{default}, \texttt{large\_motion}) \& DIS (\texttt{ULTRAFAST}/\texttt{FAST}/\texttt{MEDIUM}) & Verified on FlyingChairs, Sintel \& KITTI \\
+2+ ML/DL Methods & RAFT (\texttt{raft\_large}, \texttt{raft\_small}), Hybrid DIS+CNN (original), PWC-Net (optional) & RAFT \& Hybrid verified (PWC-Net pending) \\
+Public Open-Source Datasets & FlyingChairs (\texttt{22,232}/\texttt{640}), MPI-Sintel (\texttt{clean}/\texttt{final}), KITTI 2015 & CRC-verified; evaluated on CPU \\
 Proper KPI Outputs & AEPE, AAE, Fl-all, Acc$<$1/3/5px, regimes, warp PSNR/SSIM, FPS, VRAM, Params & Automated CSV/MD/LaTeX/PNG pipeline \\
 Out-of-the-Box Thinking & Zero-init physics-informed Hybrid DIS+CNN refiner + \texttt{v0}--\texttt{v6} ablations & Architecture + tests complete \\
 \bottomrule
@@ -130,25 +130,52 @@ The Hybrid DIS+CNN pilot checkpoint (\texttt{pilot\_2048/best.pt}, SHA-256 \text
 \textit{Disclosure:} Because indices \texttt{0..127} were used for checkpoint selection, this pilot result is \textbf{not} an independent final benchmark and is never substituted for the held-out evaluations below.
 
 \subsection{FlyingChairs Held-Out Validation (\texttt{val512}, Indices \texttt{128..639})}
+All \textbf{512} official held-out validation pairs (\texttt{02591}--\texttt{22867}, strictly disjoint from \texttt{pilot\_2048} val indices \texttt{0..127}, SHA-256 \texttt{37b9f01b...fcafd}) were fetched from the official Uni-Freiburg \texttt{FlyingChairs.zip} via ZIP64 HTTP Range with per-file CRC-32 verification and evaluated on Windows 11 8-core CPU (\texttt{seed=42}, \texttt{n\_warmup=5}). \texttt{hybrid\_pilot\_2048} reduces AEPE from \texttt{4.691$\pm$4.475}\,px (\texttt{dis\_medium}) to \textbf{\texttt{3.998$\pm$4.034}\,px} ($\Delta = -0.6928$\,px, 95\% CI $[-0.7807,-0.6098]$, Wilcoxon $p=1.302\times10^{-64}$), Fl-all from \texttt{19.54\%} to \texttt{17.36\%}, and AAE from \texttt{14.81$^\circ$} to \texttt{13.23$^\circ$}, with best improvement \texttt{-6.721}\,px on pair \texttt{02591}. \texttt{raft\_small\_ct} (\texttt{0.99M}, in-domain) achieves \texttt{2.125$\pm$1.837}\,px (\texttt{Fl-all 9.50\%}). Note: \texttt{raft\_small\_ct} encountered two brief laptop sleep pauses (pairs 28--29); median FPS (\texttt{0.58}) is unaffected. \texttt{raft\_large\_ct} and \texttt{PWC-Net} remain pending.
+
 \IfFileExists{../results/tables/flying_chairs_summary.tex}{%
   \input{../results/tables/flying_chairs_summary.tex}%
 }{%
-  \noindent\textbf{Status:} \texttt{PENDING} — Execute \texttt{notebooks/02\_colab\_benchmark\_suite.ipynb} Cell 1 on a Colab T4 GPU runtime and copy verified \texttt{report\_assets/tables/flying\_chairs\_summary.tex} into \texttt{results/tables/}.%
+  \noindent\textbf{Status:} \texttt{PENDING}.%
 }
 
-\subsection{MPI-Sintel (Clean \& Final Passes)}
+\IfFileExists{../results/figures/qualitative/fc_val512_delta_hybrid_best_win_02591.png}{%
+  \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.92\linewidth]{../results/figures/qualitative/fc_val512_delta_hybrid_best_win_02591.png}
+    \caption{Best held-out FlyingChairs \texttt{val512} improvement (\texttt{02591}, $\Delta\mathrm{AEPE}=-6.721$\,px, blue = Hybrid better than DIS \texttt{MEDIUM}).}
+    \label{fig:fc_delta_02591}
+  \end{figure}
+}{}
+
+\subsection{MPI-Sintel (Clean \& Final Passes — All 23 Official Sequences)}
+To avoid single-sequence bias from naive prefix truncation, both passes were evaluated on \textbf{23 deterministic pairs} (1 mid-sequence frame from every official Sintel sequence, native \texttt{436$\times$1024} resolution, CPU, \texttt{n\_warmup=3}). Both \texttt{hybrid\_pilot\_2048} and \texttt{RAFT C\_T\_V2} are strictly \textbf{zero-shot} on Sintel.
+
+\paragraph{Clean Pass.}
+\texttt{hybrid\_pilot\_2048} achieves \texttt{5.972$\pm$12.712}\,px (Fl-all \texttt{14.84\%}), improving over \texttt{dis\_medium} (\texttt{6.226}\,px, $\Delta=-0.2533$\,px, $p=0.3765$), \texttt{dis\_fast} (\texttt{6.848}\,px, $\Delta=-0.8759$\,px, $p=6.387\times10^{-4}$), and \texttt{farneback\_tuned} (\texttt{13.093}\,px, $\Delta=-7.1208$\,px, $p=2.384\times10^{-7}$). \texttt{raft\_large\_zs} achieves \texttt{2.595$\pm$7.184}\,px (Fl-all \texttt{5.17\%}).
+
 \IfFileExists{../results/tables/sintel_clean_summary.tex}{%
   \input{../results/tables/sintel_clean_summary.tex}%
 }{%
-  \noindent\textbf{Status (Clean):} \texttt{PENDING} — awaiting verified Colab T4 export bundle.%
+  \noindent\textbf{Status (Clean):} \texttt{PENDING}.%
 }
 
-\medskip
+\paragraph{Final Pass (Motion Blur, Defocus \& Atmospheric Effects).}
+\texttt{hybrid\_pilot\_2048} achieves \texttt{7.679$\pm$12.939}\,px (Fl-all \texttt{21.07\%}), improving over \texttt{dis\_medium} (\texttt{8.157}\,px, $\Delta=-0.4780$\,px, 95\% CI $[-1.0215,-0.0107]$, $p=0.06504$), \texttt{dis\_fast} (\texttt{8.319}\,px, $\Delta=-0.6404$\,px, $p=0.001118$), and \texttt{farneback\_tuned} (\texttt{14.161}\,px, $\Delta=-6.4826$\,px, $p=2.384\times10^{-7}$), reaching \texttt{-3.911}\,px improvement on the fast motion-blur \texttt{ambush\_2} scene. \texttt{raft\_large\_zs} achieves \texttt{5.368$\pm$10.396}\,px (Fl-all \texttt{11.49\%}).
+
 \IfFileExists{../results/tables/sintel_final_summary.tex}{%
   \input{../results/tables/sintel_final_summary.tex}%
 }{%
-  \noindent\textbf{Status (Final):} \texttt{PENDING} — awaiting verified Colab T4 export bundle.%
+  \noindent\textbf{Status (Final):} \texttt{PENDING}.%
 }
+
+\IfFileExists{../results/figures/qualitative/sintel_final_delta_hybrid_best_win_ambush_2__frame_0011.png}{%
+  \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.92\linewidth]{../results/figures/qualitative/sintel_final_delta_hybrid_best_win_ambush_2__frame_0011.png}
+    \caption{Best zero-shot MPI-Sintel Final improvement (\texttt{ambush\_2\_\_frame\_0011}, $\Delta\mathrm{AEPE}=-3.911$\,px, blue = Hybrid better than DIS \texttt{MEDIUM}).}
+    \label{fig:sintel_final_delta}
+  \end{figure}
+}{}
 
 \subsection{KITTI Flow 2015 (Verified Real CPU Results — All 4 Required Families)}
 Real benchmark runs were executed on official KITTI Flow 2015 (\texttt{Windows 11}, 8 logical CPU cores, \texttt{7.82\,GB} RAM, \texttt{torch 2.13.0+cpu}, \texttt{cv2 5.0.0}, seed \texttt{42}, native \texttt{375$\times$1242} resolution, \texttt{n\_warmup=5}). Both \texttt{hybrid\_pilot\_2048} and \texttt{RAFT C\_T\_V2} weights are strictly \textbf{zero-shot} on KITTI. Ordered sample-ID alignment across all 8 variants is SHA-256 verified (\texttt{016ce789...bf449}).
@@ -201,13 +228,13 @@ Across all 200 KITTI 2015 pairs on CPU, \texttt{dis\_medium} reduces AEPE by \te
   \end{figure}
 }{}
 
-\noindent\textit{Pending:} Full 40-epoch FlyingChairs training + \texttt{v0}--\texttt{v6} ablations, FlyingChairs \texttt{val512} held-out, MPI-Sintel Clean/Final, optional \texttt{PWC-Net} weights, and T4 GPU latency/VRAM profiling.
+\noindent\textit{Pending:} \texttt{raft\_large\_ct} on FlyingChairs \texttt{val512}, full MPI-Sintel \texttt{1,041} pairs and \texttt{raft\_large\_indomain}, optional \texttt{PWC-Net} external weights, Colab T4 GPU latency/VRAM profiling, and full 40-epoch FlyingChairs training + \texttt{v0}--\texttt{v6} ablations.
 
 \subsection{Full Hybrid Training \& Ablation Study (\texttt{v0}--\texttt{v6})}
 \noindent\textbf{Status:} \texttt{PENDING} — full 40-epoch FlyingChairs training (\texttt{22,232}/\texttt{640}) and \texttt{v0}--\texttt{v6} ablations have not yet been executed on Colab T4.
 
 \section{Qualitative Analysis, Failure Cases \& Limitations}
-Once Colab exports finish, \texttt{scripts/generate\_report\_assets.py} and \texttt{run\_colab\_benchmark.py} automatically generate accuracy-vs.-FPS Pareto plots, speed/occlusion/boundary regime breakdowns, flow colorwheel legends, side-by-side qualitative prediction grids, and diverging $\Delta\mathrm{EPE} = \mathrm{EPE}_{\mathrm{Hybrid}} - \mathrm{EPE}_{\mathrm{DIS}}$ maps for the top improvements, worst regressions, and highest-AEPE scenes.
+Accuracy-vs.-FPS Pareto plots, speed/occlusion/boundary regime breakdowns, flow colorwheel legends, side-by-side qualitative prediction grids, and diverging $\Delta\mathrm{EPE} = \mathrm{EPE}_{\mathrm{Hybrid}} - \mathrm{EPE}_{\mathrm{DIS}}$ maps have been generated automatically via \texttt{scripts/generate\_report\_assets.py} for FlyingChairs \texttt{val512}, MPI-Sintel Clean/Final, and KITTI Flow 2015, and regenerate automatically for any future Colab T4 runs.
 
 \paragraph{Key Limitations.}
 (1) Hybrid DIS+CNN incurs CPU DIS forward/backward prepass latency in end-to-end inference, which we report transparently alongside CNN-only core GPU time.

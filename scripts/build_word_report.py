@@ -151,21 +151,26 @@ def build_word_report(results_dir: Path, output_path: Path) -> Path:
     tables_dir = results_dir / "tables"
     _embed_csv_table_if_present(
         doc,
-        "4.2 FlyingChairs Held-Out Validation (val512, Indices 128..639)",
+        "4.2 FlyingChairs Held-Out Validation (val512, n=512, Indices 128..639, CPU)",
         tables_dir / "flying_chairs_summary.csv",
-        "Run Notebook 02 Cell 1 on Colab T4 and copy flying_chairs_summary.csv into results/tables/.",
+        "Official held-out val512 pairs (02591..22867, SHA-256 verified, per-file CRC-32 verified). "
+        "hybrid_pilot_2048 improves -0.6928 px vs. dis_medium (p=1.302e-64; best win 02591: -6.721 px). "
+        "raft_small_ct had 2 sleep pauses (pairs 28-29); median FPS unaffected. raft_large_ct & PWC-Net pending.",
     )
     _embed_csv_table_if_present(
         doc,
-        "4.3 MPI-Sintel Clean",
+        "4.3 MPI-Sintel Clean (23 Official Sequences, 1 Mid-Frame/Seq, Zero-Shot, CPU)",
         tables_dir / "sintel_clean_summary.csv",
-        "RAFT C_T_V2 & Hybrid pilot_2048 are zero-shot; RAFT DEFAULT is in-domain.",
+        "Both hybrid_pilot_2048 and RAFT C_T_V2 are zero-shot on Sintel. hybrid_pilot_2048 improves "
+        "-0.2533 px vs. dis_medium (p=0.377) and -0.8759 px vs. dis_fast (p=6.39e-04).",
     )
     _embed_csv_table_if_present(
         doc,
-        "4.4 MPI-Sintel Final",
+        "4.4 MPI-Sintel Final (23 Official Sequences, 1 Mid-Frame/Seq, Zero-Shot, CPU)",
         tables_dir / "sintel_final_summary.csv",
-        "RAFT C_T_V2 & Hybrid pilot_2048 are zero-shot; RAFT DEFAULT is in-domain.",
+        "Both hybrid_pilot_2048 and RAFT C_T_V2 are zero-shot on Sintel Final (fog/motion blur). "
+        "hybrid_pilot_2048 improves -0.4780 px vs. dis_medium (95% CI [-1.0215, -0.0107], p=0.065; "
+        "ambush_2 win: -3.911 px) and -0.6404 px vs. dis_fast (p=1.12e-03).",
     )
     _embed_csv_table_if_present(
         doc,

@@ -1,0 +1,22 @@
+% Run status: completed_with_skips
+% Evaluation note: Full official held-out 512 FlyingChairs validation pairs (indices 128..639, IDs 02591..22867), excluding indices 0..127 used by pilot_2048 model selection. Surgically fetched from official FlyingChairs.zip via ZIP64 HTTP Range with per-file CRC-32 verification. Windows 11 8-core CPU (torch 2.13.0+cpu, cv2 5.0.0, seed=42, n_warmup=5). Note: raft_small_ct encountered 2 laptop sleep interruptions (pairs 28-29); median FPS is unaffected. Hybrid pilot_2048 and RAFT C_T_V2 are in-domain on FlyingChairs. PWC-Net skipped (external weights unavailable; allow_download=false).
+% Skipped (not executed): pwc_net
+\begin{table}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lllcccccccc}
+\toprule
+Method & Device & Domain & Params & AEPE (px) & AAE (deg) & Fl-all (\%) & Acc$<$1px (\%) & Core FPS & E2E FPS & VRAM (MiB) \\
+\midrule
+farneback\_default & cpu & classical & 0 & 8.317 ± 7.814 & 31.25 ± 15.95 & 38.37 ± 21.45 & 50.2 ± 22.0 & 10.97 & 10.92 & -- \\
+farneback\_tuned & cpu & classical & 0 & 8.247 ± 7.305 & 31.28 ± 15.70 & 38.92 ± 21.43 & 48.4 ± 22.0 & 7.49 & 7.47 & -- \\
+dis\_fast & cpu & classical & 0 & 5.186 ± 4.870 & 18.05 ± 10.45 & 23.05 ± 13.46 & 62.0 ± 16.5 & 122.58 & 116.07 & -- \\
+dis\_medium & cpu & classical & 0 & 4.691 ± 4.475 & 14.81 ± 8.66 & 19.54 ± 11.58 & 70.1 ± 13.7 & 35.85 & 35.35 & -- \\
+hybrid\_pilot\_2048 & cpu & in-domain & 2.25M & 3.998 ± 4.034 & 13.23 ± 8.05 & 17.36 ± 11.91 & 70.7 ± 14.2 & 0.79 & 0.78 & -- \\
+raft\_small\_ct & cpu & in-domain & 0.99M & 2.125 ± 1.837 & 8.13 ± 4.52 & 9.50 ± 5.80 & 79.7 ± 10.3 & 0.59 & 0.58 & -- \\
+\bottomrule
+\end{tabular}
+}
+\caption{Optical flow benchmark on flying_chairs}
+\label{tab:flying_chairs}
+\end{table}
