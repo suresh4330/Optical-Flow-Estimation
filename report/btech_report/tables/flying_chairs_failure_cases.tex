@@ -1,0 +1,29 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llcccccc}
+\toprule
+Category & Sample ID & Hybrid AEPE & DIS AEPE & $\Delta$AEPE & AAE (deg) & Fl-all (\%) & $<$1px (\%) \\
+\midrule
+worst\_aepe & 10202 & 28.05 & --- & --- & 26.73 & 84.86 & 4.09 \\
+worst\_aepe & 06700 & 25.92 & --- & --- & 39.30 & 57.21 & 32.93 \\
+worst\_aepe & 08519 & 25.09 & --- & --- & 38.99 & 60.80 & 29.45 \\
+worst\_aepe & 03184 & 23.46 & --- & --- & 45.91 & 53.67 & 31.33 \\
+worst\_aepe & 08264 & 20.89 & --- & --- & 28.98 & 35.96 & 52.66 \\
+worst\_regressions & 10202 & 28.05 & 25.89 & +2.157 & 26.73 & 84.86 & 4.09 \\
+worst\_regressions & 02659 & 17.56 & 15.86 & +1.697 & 36.27 & 49.59 & 39.35 \\
+worst\_regressions & 06839 & 10.86 & 9.22 & +1.640 & 11.46 & 45.64 & 43.23 \\
+worst\_regressions & 05671 & 4.37 & 2.78 & +1.582 & 2.55 & 27.67 & 48.84 \\
+worst\_regressions & 10227 & 7.49 & 6.32 & +1.163 & 16.76 & 30.44 & 59.87 \\
+best\_improvements & 02591 & 15.63 & 22.35 & -6.720 & 15.63 & 39.66 & 50.82 \\
+best\_improvements & 10303 & 9.38 & 14.74 & -5.359 & 25.83 & 48.42 & 46.15 \\
+best\_improvements & 09519 & 10.67 & 16.02 & -5.349 & 6.25 & 37.66 & 43.71 \\
+best\_improvements & 05039 & 14.69 & 19.66 & -4.969 & 33.72 & 46.95 & 38.22 \\
+best\_improvements & 18225 & 9.78 & 14.69 & -4.918 & 27.17 & 44.96 & 38.53 \\
+\bottomrule
+\end{tabular}}
+\caption{Failure-case and top-improvement breakdown for \texttt{hybrid\_pilot\_2048} vs.\ \texttt{dis\_medium} on FlyingChairs \texttt{val512} (negative $\Delta$AEPE = Hybrid better).}
+\label{tab:fail_fc}
+\end{table}

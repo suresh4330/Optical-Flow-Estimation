@@ -1,0 +1,28 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+Comparison ($A - B$) & $N$ & Mean $\Delta$AEPE (px) & 95\% Bootstrap CI & Wilcoxon $p$ \\
+\midrule
+hybrid\_pilot\_2048 $-$ dis\_medium & 23 & -0.2533 & [-0.6081, +0.0725] & 0.3765 \\
+hybrid\_pilot\_2048 $-$ dis\_fast & 23 & -0.8759 & [-1.6234, -0.2335] & 0.0006387 \\
+hybrid\_pilot\_2048 $-$ farneback\_default & 23 & -7.0570 & [-11.3268, -3.3703] & 2.384e-07 \\
+hybrid\_pilot\_2048 $-$ farneback\_tuned & 23 & -7.1208 & [-11.3901, -3.4439] & 2.384e-07 \\
+raft\_large\_zs $-$ hybrid\_pilot\_2048 & 23 & -3.3776 & [-5.9875, -1.3445] & 2.384e-07 \\
+raft\_small\_zs $-$ hybrid\_pilot\_2048 & 23 & -2.7175 & [-5.3111, -0.8018] & 0.0004752 \\
+raft\_large\_zs $-$ raft\_small\_zs & 23 & -0.6600 & [-1.0799, -0.3111] & 3.266e-05 \\
+raft\_large\_zs $-$ dis\_medium & 23 & -3.6308 & [-6.3287, -1.4481] & 2.384e-07 \\
+raft\_large\_zs $-$ farneback\_tuned & 23 & -10.4984 & [-16.8382, -4.9979] & 2.384e-07 \\
+raft\_small\_zs $-$ dis\_medium & 23 & -2.9708 & [-5.6235, -0.8784] & 0.002136 \\
+raft\_small\_zs $-$ farneback\_tuned & 23 & -9.8383 & [-16.0292, -4.5106] & 2.384e-07 \\
+dis\_medium $-$ farneback\_default & 23 & -6.8037 & [-10.9277, -3.2612] & 2.384e-07 \\
+dis\_medium $-$ farneback\_tuned & 23 & -6.8675 & [-10.9645, -3.3462] & 2.384e-07 \\
+dis\_fast $-$ farneback\_default & 23 & -6.1812 & [-10.1177, -2.8166] & 3.338e-06 \\
+\bottomrule
+\end{tabular}}
+\caption{Paired non-parametric significance tests (5{,}000 bootstrap resamples, two-sided Wilcoxon signed-rank) on MPI-Sintel Clean ($23/1{,}041$ pairs, CPU).}
+\label{tab:ps_sc}
+\end{table}

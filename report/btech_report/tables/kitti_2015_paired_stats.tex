@@ -1,0 +1,28 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+Comparison ($A - B$) & $N$ & Mean $\Delta$AEPE (px) & 95\% Bootstrap CI & Wilcoxon $p$ \\
+\midrule
+hybrid\_pilot\_2048 $-$ dis\_medium & 25 & +1.4220 & [+0.8244, +2.1127] & 1.192e-07 \\
+hybrid\_pilot\_2048 $-$ dis\_fast & 25 & +0.2694 & [-0.2388, +0.8461] & 0.9158 \\
+hybrid\_pilot\_2048 $-$ farneback\_default & 25 & -7.3566 & [-10.8264, -4.5258] & 5.96e-08 \\
+hybrid\_pilot\_2048 $-$ farneback\_tuned & 25 & -6.0664 & [-8.6905, -3.9215] & 5.96e-08 \\
+raft\_large\_zs $-$ hybrid\_pilot\_2048 & 25 & -6.1258 & [-10.0835, -3.0552] & 5.96e-08 \\
+raft\_small\_zs $-$ hybrid\_pilot\_2048 & 25 & -5.2812 & [-8.7921, -2.5719] & 5.96e-08 \\
+raft\_large\_zs $-$ raft\_small\_zs & 25 & -0.8446 & [-1.6573, -0.3079] & 3.195e-05 \\
+raft\_large\_zs $-$ dis\_medium & 25 & -4.7038 & [-8.2739, -2.0676] & 5.96e-08 \\
+raft\_large\_zs $-$ farneback\_tuned & 25 & -12.1922 & [-17.1035, -7.9713] & 5.96e-08 \\
+raft\_small\_zs $-$ dis\_medium & 25 & -3.8592 & [-7.0057, -1.5556] & 1.192e-07 \\
+raft\_small\_zs $-$ farneback\_tuned & 25 & -11.3476 & [-15.8356, -7.4135] & 5.96e-08 \\
+dis\_medium $-$ farneback\_default & 25 & -8.7787 & [-12.5187, -5.6280] & 5.96e-08 \\
+dis\_medium $-$ farneback\_tuned & 25 & -7.4884 & [-10.3337, -4.9701] & 5.96e-08 \\
+dis\_fast $-$ farneback\_default & 25 & -7.6260 & [-11.2709, -4.6031] & 5.96e-08 \\
+\bottomrule
+\end{tabular}}
+\caption{Paired non-parametric significance tests (5{,}000 bootstrap resamples, two-sided Wilcoxon signed-rank) on KITTI Flow 2015 aligned ($n=25$, CPU).}
+\label{tab:ps_k25}
+\end{table}

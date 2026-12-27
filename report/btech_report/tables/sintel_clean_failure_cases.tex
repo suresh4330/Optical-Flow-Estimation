@@ -1,0 +1,29 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llcccccc}
+\toprule
+Category & Sample ID & Hybrid AEPE & DIS AEPE & $\Delta$AEPE & AAE (deg) & Fl-all (\%) & $<$1px (\%) \\
+\midrule
+worst\_aepe & cave\_2\_\_frame\_0025 & 60.03 & --- & --- & 43.74 & 61.65 & 34.47 \\
+worst\_aepe & temple\_3\_\_frame\_0025 & 15.64 & --- & --- & 18.11 & 48.98 & 40.80 \\
+worst\_aepe & temple\_2\_\_frame\_0025 & 14.39 & --- & --- & 11.89 & 29.45 & 63.37 \\
+worst\_aepe & market\_5\_\_frame\_0025 & 12.09 & --- & --- & 15.44 & 33.20 & 54.57 \\
+worst\_aepe & ambush\_4\_\_frame\_0017 & 9.35 & --- & --- & 11.61 & 30.75 & 54.29 \\
+worst\_regressions & temple\_2\_\_frame\_0025 & 14.39 & 13.15 & +1.240 & 11.89 & 29.45 & 63.37 \\
+worst\_regressions & mountain\_1\_\_frame\_0025 & 1.86 & 1.05 & +0.809 & 4.23 & 6.38 & 91.04 \\
+worst\_regressions & cave\_2\_\_frame\_0025 & 60.03 & 59.63 & +0.396 & 43.74 & 61.65 & 34.47 \\
+worst\_regressions & market\_6\_\_frame\_0020 & 2.53 & 2.24 & +0.287 & 5.39 & 20.81 & 59.24 \\
+worst\_regressions & cave\_4\_\_frame\_0025 & 2.15 & 2.06 & +0.088 & 5.84 & 11.45 & 78.63 \\
+best\_improvements & ambush\_4\_\_frame\_0017 & 9.35 & 11.92 & -2.574 & 11.61 & 30.75 & 54.29 \\
+best\_improvements & ambush\_2\_\_frame\_0011 & 5.19 & 7.19 & -2.005 & 10.81 & 25.69 & 65.20 \\
+best\_improvements & temple\_3\_\_frame\_0025 & 15.64 & 17.06 & -1.426 & 18.11 & 48.98 & 40.80 \\
+best\_improvements & market\_5\_\_frame\_0025 & 12.09 & 13.29 & -1.199 & 15.44 & 33.20 & 54.57 \\
+best\_improvements & ambush\_6\_\_frame\_0010 & 5.79 & 6.83 & -1.038 & 7.05 & 27.12 & 57.77 \\
+\bottomrule
+\end{tabular}}
+\caption{Failure-case and top-improvement breakdown for \texttt{hybrid\_pilot\_2048} vs.\ \texttt{dis\_medium} on MPI-Sintel Clean (negative $\Delta$AEPE = Hybrid better).}
+\label{tab:fail_sc}
+\end{table}

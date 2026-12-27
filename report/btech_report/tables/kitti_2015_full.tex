@@ -1,0 +1,22 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lllcccccccccccc}
+\toprule
+Method & Dev. & Domain & Params & AEPE (px) & AAE (deg) & Fl-all (\%) & $<$1px (\%) & $<$3px (\%) & $<$5px (\%) & Core FPS & E2E FPS & Core ms & E2E ms & RSS $\Delta$ \\
+\midrule
+farneback\_default & cpu & N/A (classical) & 0 & 15.903 $\pm$ 15.118 & 20.26 $\pm$ 9.85 & 40.16 $\pm$ 21.75 & 50.1 $\pm$ 23.0 & 59.8 $\pm$ 21.8 & 63.0 $\pm$ 21.4 & 4.77 & 4.75 & 209.74 & 210.47 & 23.3 \\
+farneback\_tuned & cpu & N/A (classical) & 0 & 14.613 $\pm$ 13.808 & 19.80 $\pm$ 8.82 & 40.04 $\pm$ 20.63 & 47.2 $\pm$ 22.1 & 59.9 $\pm$ 20.6 & 63.9 $\pm$ 20.0 & 3.23 & 3.23 & 309.30 & 309.87 & 9.6 \\
+dis\_ultrafast & cpu & N/A (classical) & 0 & 8.695 $\pm$ 10.850 & 10.75 $\pm$ 7.78 & 28.51 $\pm$ 17.88 & 49.6 $\pm$ 22.0 & 71.2 $\pm$ 18.1 & 77.2 $\pm$ 16.7 & 92.63 & 85.72 & 10.80 & 11.67 & 0.0 \\
+dis\_fast & cpu & N/A (classical) & 0 & 8.277 $\pm$ 10.799 & 9.68 $\pm$ 8.39 & 26.24 $\pm$ 16.96 & 55.4 $\pm$ 20.9 & 73.5 $\pm$ 17.1 & 78.6 $\pm$ 16.0 & 54.64 & 51.47 & 18.30 & 19.43 & 18.3 \\
+dis\_medium & cpu & N/A (classical) & 0 & 7.124 $\pm$ 10.111 & 7.24 $\pm$ 6.51 & 20.20 $\pm$ 15.41 & 69.4 $\pm$ 18.1 & 79.5 $\pm$ 15.6 & 82.8 $\pm$ 14.8 & 14.95 & 14.83 & 66.88 & 67.43 & 41.4 \\
+hybrid\_pilot\_2048 & cpu & zero-shot & 2.25M & 8.546 $\pm$ 11.240 & 8.50 $\pm$ 8.00 & 21.75 $\pm$ 16.01 & 68.1 $\pm$ 18.2 & 78.0 $\pm$ 16.2 & 81.2 $\pm$ 15.5 & 0.26 & 0.26 & 3785.22 & 3806.43 & 0.0 \\
+raft\_small\_zs & cpu & zero-shot & 0.99M & 3.265 $\pm$ 3.687 & 4.19 $\pm$ 1.89 & 14.24 $\pm$ 12.55 & 66.5 $\pm$ 19.4 & 84.9 $\pm$ 13.6 & 89.1 $\pm$ 11.4 & 0.25 & 0.24 & 4080.84 & 4107.91 & 101.8 \\
+raft\_large\_zs & cpu & zero-shot & 5.26M & 2.421 $\pm$ 2.352 & 3.28 $\pm$ 1.58 & 8.98 $\pm$ 8.33 & 78.0 $\pm$ 16.3 & 90.1 $\pm$ 9.7 & 92.7 $\pm$ 7.6 & 0.05 & 0.05 & 19477.32 & 19501.59 & 152.6 \\
+\bottomrule
+\end{tabular}}
+\caption{KITTI Flow 2015 aligned multi-family benchmark ($n=25$, samples \texttt{000000}--\texttt{000024}, native $375\times1242$, zero-shot deep/hybrid, CPU only).}
+\label{tab:kitti25_full}
+\end{table}

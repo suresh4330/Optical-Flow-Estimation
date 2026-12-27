@@ -1,0 +1,17 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+Comparison ($A - B$) & $N$ & Mean $\Delta$AEPE (px) & 95\% Bootstrap CI & Wilcoxon $p$ \\
+\midrule
+dis\_medium $-$ farneback\_default & 200 & -11.1890 & [-12.3663, -10.0335] & 2.741e-34 \\
+dis\_medium $-$ farneback\_tuned & 200 & -10.3142 & [-11.3212, -9.3116] & 2.156e-34 \\
+dis\_fast $-$ farneback\_default & 200 & -9.5620 & [-10.6677, -8.4914] & 2.867e-34 \\
+\bottomrule
+\end{tabular}}
+\caption{Paired non-parametric significance tests (5{,}000 bootstrap resamples, two-sided Wilcoxon signed-rank) on KITTI Flow 2015 classical ($n=200$, CPU).}
+\label{tab:ps_k200}
+\end{table}

@@ -1,0 +1,20 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llll}
+\toprule
+Artifact & Scope & Size / Params & SHA-256 (prefix 32 hex; full in Appendix D) \\
+\midrule
+pilot\_2048/best.pt & Hybrid DIS+CNN checkpoint (3 ep, 2,048 FC train, val 0..127) & 27,118,723 B (2,253,795 params) & 70f403029f133747e329b4d38ad2971a... \\
+pilot\_2048/training\_log.csv & Colab T4 pilot training log (epochs 1..3) & 1,103 B & c1d6820a5a315454f5315945aae56bec... \\
+raft\_small\_C\_T\_V2-01064c6d.pth & Torchvision RAFT-Small (FlyingChairs + FlyingThings3D) & 990,162 params & 01064c6dba73b0fc9fc8edf772248560... \\
+raft\_large\_C\_T\_V2-1bb1363a.pth & Torchvision RAFT-Large (FlyingChairs + FlyingThings3D) & 5,257,536 params & 1bb1363a43b40f8dea96c530217a7e8b... \\
+FlyingChairs val512 sample IDs & Official val indices 128..639 (IDs 02591..22867) & 512 pairs (disjoint from pilot 0..127) & 37b9f01b064e42839acdf50b9ace4280... \\
+KITTI 2015 aligned sample IDs & Official samples 000000..000024 across all 8 variants & 25 pairs (merged identical-ID runs) & 016ce789988771ead625df899bfaec02... \\
+\bottomrule
+\end{tabular}}
+\caption{SHA-256 integrity provenance summary for checkpoints, logs, and sample-ID manifests.}
+\label{tab:provenance}
+\end{table}

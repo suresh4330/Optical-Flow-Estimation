@@ -1,0 +1,17 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{ccccccccccccc}
+\toprule
+Ep. & LR & Tr. Loss & Val Loss & Val AEPE & DIS AEPE & $\Delta$ & Fl-all (\%) & $<$1px & $<$3px & $<$5px & Time (s) & VRAM (MiB) \\
+\midrule
+1 & 2.47e-04 & 2.6434 & 2.1965 & 3.7037 & 4.1512 & -0.4475 & 16.45 & 72.92 & 83.54 & 87.49 & 362.27 & 5864.2 \\
+2 & 8.65e-05 & 2.4905 & 2.1416 & 3.6019 & 4.1512 & -0.5493 & 15.90 & 73.27 & 84.08 & 88.04 & 360.53 & 5864.2 \\
+3 & 2.68e-09 & 2.4222 & 2.1084 & 3.5487 & 4.1512 & -0.6025 & 15.04 & 73.85 & 84.95 & 88.62 & 359.66 & 5864.2 \\
+\bottomrule
+\end{tabular}}
+\caption{Verified \texttt{pilot\_2048} training log (Colab T4 GPU, 2{,}048 train / 128 val indices \texttt{0..127}, 3 epochs; \emph{not} held-out benchmark evaluation).}
+\label{tab:pilot_log}
+\end{table}

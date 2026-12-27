@@ -1,0 +1,20 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lllcccccccccccc}
+\toprule
+Method & Dev. & Domain & Params & AEPE (px) & AAE (deg) & Fl-all (\%) & $<$1px (\%) & $<$3px (\%) & $<$5px (\%) & Core FPS & E2E FPS & Core ms & E2E ms & RSS $\Delta$ \\
+\midrule
+farneback\_default & cpu & N/A (classical) & 0 & 8.317 $\pm$ 7.814 & 31.25 $\pm$ 15.95 & 38.37 $\pm$ 21.45 & 50.2 $\pm$ 22.0 & 61.6 $\pm$ 21.5 & 66.9 $\pm$ 21.4 & 10.97 & 10.92 & 91.13 & 91.55 & 0.0 \\
+farneback\_tuned & cpu & N/A (classical) & 0 & 8.247 $\pm$ 7.305 & 31.28 $\pm$ 15.70 & 38.92 $\pm$ 21.43 & 48.4 $\pm$ 22.0 & 61.1 $\pm$ 21.4 & 66.6 $\pm$ 21.2 & 7.49 & 7.47 & 133.48 & 133.96 & 0.0 \\
+dis\_fast & cpu & N/A (classical) & 0 & 5.186 $\pm$ 4.870 & 18.05 $\pm$ 10.45 & 23.05 $\pm$ 13.46 & 62.0 $\pm$ 16.5 & 76.9 $\pm$ 13.5 & 81.9 $\pm$ 12.2 & 122.58 & 116.07 & 8.16 & 8.62 & 0.0 \\
+dis\_medium & cpu & N/A (classical) & 0 & 4.691 $\pm$ 4.475 & 14.81 $\pm$ 8.66 & 19.54 $\pm$ 11.58 & 70.1 $\pm$ 13.7 & 80.4 $\pm$ 11.6 & 83.9 $\pm$ 10.9 & 35.85 & 35.35 & 27.89 & 28.29 & 3.9 \\
+hybrid\_pilot\_2048 & cpu & in-domain & 2.25M & 3.998 $\pm$ 4.034 & 13.23 $\pm$ 8.05 & 17.36 $\pm$ 11.91 & 70.7 $\pm$ 14.2 & 82.6 $\pm$ 12.0 & 86.8 $\pm$ 10.6 & 0.79 & 0.78 & 1267.69 & 1274.68 & 289.4 \\
+raft\_small\_ct & cpu & in-domain & 0.99M & 2.125 $\pm$ 1.837 & 8.13 $\pm$ 4.52 & 9.50 $\pm$ 5.80 & 79.7 $\pm$ 10.3 & 90.4 $\pm$ 5.9 & 92.9 $\pm$ 4.9 & 0.59 & 0.58 & 1702.25 & 1711.99 & 0.0 \\
+\bottomrule
+\end{tabular}}
+\caption{FlyingChairs held-out validation (\texttt{val512}, $n=512$, indices \texttt{128..639}, CPU only). \texttt{raft\_small\_ct} encountered two brief laptop sleep pauses (pairs 28--29); median FPS is unaffected.}
+\label{tab:fc_full}
+\end{table}

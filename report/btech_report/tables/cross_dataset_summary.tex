@@ -1,0 +1,18 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llccccccc}
+\toprule
+Dataset & Scope / Domain (Device) & \texttt{dis\_medium} & \texttt{hybrid\_pilot\_2048} & $\Delta$ (H$-$D) & 95\% CI & Wilcoxon $p$ & \texttt{raft\_small} & \texttt{raft\_large} \\
+\midrule
+FlyingChairs val512 & n=512 held-out, in-domain (CPU) & 4.691 $\pm$ 4.475 & 3.998 $\pm$ 4.034 & -0.6928 px & [-0.7807, -0.6098] & 1.302e-64 & 2.125 & PENDING \\
+MPI-Sintel Clean & 23/1,041 pairs, zero-shot (CPU) & 6.226 $\pm$ 12.738 & 5.972 $\pm$ 12.712 & -0.2533 px & [-0.6081, +0.0725] & 0.3765 & 3.255 & 2.595 \\
+MPI-Sintel Final & 23/1,041 pairs, zero-shot (CPU) & 8.157 $\pm$ 13.413 & 7.679 $\pm$ 12.939 & -0.4780 px & [-1.0215, -0.0107] & 0.06504 & 5.823 & 5.368 \\
+KITTI Flow 2015 & n=25 aligned, zero-shot (CPU) & 7.124 $\pm$ 10.111 & 8.546 $\pm$ 11.240 & +1.4220 px & [+0.8244, +2.1127] & 1.192e-07 & 3.265 & 2.421 \\
+\bottomrule
+\end{tabular}}
+\caption{Cross-dataset mean AEPE (px) comparison across all four verified CPU benchmarks. All \texttt{FPS} and latency values in this report are CPU measurements; \texttt{raft\_large\_ct} on FlyingChairs \texttt{val512} remains \texttt{PENDING}.}
+\label{tab:cross_dataset_summary}
+\end{table}

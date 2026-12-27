@@ -1,0 +1,22 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+Comparison ($A - B$) & $N$ & Mean $\Delta$AEPE (px) & 95\% Bootstrap CI & Wilcoxon $p$ \\
+\midrule
+hybrid\_pilot\_2048 $-$ dis\_medium & 512 & -0.6928 & [-0.7807, -0.6098] & 1.302e-64 \\
+hybrid\_pilot\_2048 $-$ dis\_fast & 512 & -1.1882 & [-1.3214, -1.0680] & 5.394e-79 \\
+hybrid\_pilot\_2048 $-$ farneback\_default & 512 & -4.3192 & [-4.7952, -3.8735] & 1.421e-85 \\
+hybrid\_pilot\_2048 $-$ farneback\_tuned & 512 & -4.2488 & [-4.6544, -3.8561] & 1.4130000000000002e-85 \\
+raft\_small\_ct $-$ hybrid\_pilot\_2048 & 512 & -1.8730 & [-2.1234, -1.6487] & 3.751e-83 \\
+dis\_medium $-$ farneback\_default & 512 & -3.6264 & [-4.1126, -3.1775] & 2.079e-81 \\
+dis\_medium $-$ farneback\_tuned & 512 & -3.5560 & [-3.9668, -3.1709] & 1.423e-82 \\
+dis\_fast $-$ farneback\_default & 512 & -3.1310 & [-3.5754, -2.7170] & 8.160000000000001e-78 \\
+\bottomrule
+\end{tabular}}
+\caption{Paired non-parametric significance tests (5{,}000 bootstrap resamples, two-sided Wilcoxon signed-rank) on FlyingChairs \texttt{val512} ($n=512$, CPU).}
+\label{tab:ps_fc}
+\end{table}
