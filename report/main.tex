@@ -51,8 +51,8 @@ Out-of-the-Box Thinking & Zero-init physics-informed Hybrid DIS+CNN refiner + \t
 
 \section{Methods Compared}
 \begin{itemize}[leftmargin=1.5em]
-  \item \textbf{Farneb\"ack \cite{farneback2003two} (Classical, CPU):} Polynomial-expansion dense optical flow via OpenCV (\texttt{calcOpticalFlowFarneback}). Two configurations are benchmarked: \texttt{default} (\texttt{levels=3, winsize=15, iter=3, poly\_n=5, poly\_sigma=1.2}) and \texttt{large\_motion} (\texttt{levels=5, winsize=21, iter=5, poly\_n=7, poly\_sigma=1.5}).
-  \item \textbf{Dense Inverse Search — DIS \cite{kroeger2016fast} (Classical, CPU):} Fast patch-based inverse-search optical flow with variational refinement via OpenCV (\texttt{DISOpticalFlow.create}) using \texttt{ULTRAFAST}, \texttt{FAST}, and \texttt{MEDIUM} presets.
+  \item \textbf{Farneb\"ack \cite{farneback2003two} (Classical, CPU):} Building on the classical brightness-constancy variational tradition \cite{horn1981determining}, Farneb\"ack computes polynomial-expansion dense optical flow via OpenCV (\texttt{calcOpticalFlowFarneback}). Two configurations are benchmarked: \texttt{default} (\texttt{levels=3, winsize=15, iter=3, poly\_n=5, poly\_sigma=1.2}) and \texttt{large\_motion} (\texttt{levels=5, winsize=21, iter=5, poly\_n=7, poly\_sigma=1.5}).
+  \item \textbf{Dense Inverse Search --- DIS \cite{kroeger2016fast} (Classical, CPU):} Fast patch-based inverse-search optical flow with variational refinement via OpenCV (\texttt{DISOpticalFlow.create}) using \texttt{ULTRAFAST}, \texttt{FAST}, and \texttt{MEDIUM} presets.
   \item \textbf{RAFT \cite{teed2020raft} (Deep Learning, GPU/CPU):} Torchvision \texttt{raft\_large} (20 recurrent updates) and \texttt{raft\_small} (12 updates), right/bottom padded to multiples of 8 (minimum spatial size 128). \texttt{C\_T\_V2} weights (trained on FlyingChairs + FlyingThings3D) are strictly tagged \textbf{zero-shot} on Sintel and KITTI; \texttt{DEFAULT} weights are tagged \textbf{in-domain} on Sintel and KITTI.
   \item \textbf{PWC-Net \cite{sun2018pwc} (Deep Learning, Optional 3rd Model):} Pure-PyTorch implementation compatible with \texttt{sniklaus/pytorch-pwc} (no CuPy dependency), expecting BGR inputs in $[0,1]$, padded to multiples of 64, with local cost volume (\texttt{max\_displacement=4}, \texttt{output\_flow\_scale=20.0}). Enforces \texttt{allow\_download: false} and \texttt{allow\_random\_init: false}; skipped honestly unless verified external weights are provided.
   \item \textbf{Hybrid DIS + CNN Refinement (Original Contribution, CPU DIS + GPU/CPU CNN):} Detailed in Section~\ref{sec:hybrid}.
@@ -113,7 +113,26 @@ We also log regime breakdowns (non-occluded/occluded, speed bands \texttt{s0--10
 \subsection{Reproducibility \& Engineering Safeguards}
 Every run writes an upfront \texttt{run\_manifest.json} capturing Git commit hash, hardware fingerprint, library versions, dataset split digests, and checkpoint SHA-256 checksums. Large downloads use a hardened HTTP Range resumable downloader (30 retries, capped exponential backoff, partial-file protection, and CRC \texttt{testzip()} verification before extraction). Pretrained weights are never silently replaced with random initialization; missing external checkpoints produce explicit \texttt{completed\_with\_skips} disclosures.
 
-\section{Experimental Results}
+\section{Experimental Results (CPU Benchmark Runs + T4 Pilot Training)}
+\noindent\textbf{Execution Device Disclosure:} All benchmark accuracy, latency (\texttt{ms}), and throughput (\texttt{FPS}) tables in Sections 5.2--5.5 were measured strictly on a \textbf{Windows 11 8-core CPU} (\texttt{torch 2.13.0+cpu}, \texttt{torchvision 0.28.0+cpu}, \texttt{cv2 5.0.0}, \texttt{7.82\,GB} RAM). They are \textbf{not} GPU benchmarks. Only the preliminary \texttt{pilot\_2048} \emph{training} run (Section 5.1) executed on a Google Colab NVIDIA T4 GPU (\texttt{5864.2\,MiB} peak training VRAM).
+
+\begin{table}[h]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llccccccc}
+\toprule
+Dataset & Scope / Domain (Device) & \texttt{dis\_medium} & \texttt{hybrid\_pilot\_2048} & $\Delta$ (Hybrid$-$DIS) & Wilcoxon $p$ & \texttt{raft\_small} & \texttt{raft\_large} \\
+\midrule
+FlyingChairs \texttt{val512} & $n=512$ held-out, in-domain (CPU) & 4.691\,px & \textbf{3.998\,px} & \textbf{$-$0.6928\,px} & \textbf{1.302e-64} & 2.125\,px* & \texttt{PENDING} \\
+MPI-Sintel Clean & 23/1,041 seq mid-frames, zero-shot (CPU) & 6.226\,px & \textbf{5.972\,px} & $-$0.2533\,px & 0.3765 & 3.255\,px & 2.595\,px \\
+MPI-Sintel Final & 23/1,041 seq mid-frames, zero-shot (CPU) & 8.157\,px & \textbf{7.679\,px} & $-$0.4780\,px & 0.06504 & 5.823\,px & 5.368\,px \\
+KITTI Flow 2015 & $n=25$ aligned driving, zero-shot (CPU) & 7.124\,px & 8.546\,px & $+$1.4220\,px & 1.192e-07 & 3.265\,px & 2.421\,px \\
+\bottomrule
+\end{tabular}}
+\caption{Cross-dataset AEPE summary across all four verified CPU benchmarks. *Note: \texttt{raft\_small\_ct} on \texttt{val512} experienced two brief laptop sleep pauses (pairs 28--29); median E2E FPS (0.58) is unaffected.}
+\label{tab:cross_dataset}
+\end{table}
+
 \subsection{Preliminary Pilot Run (Verified from \texttt{training\_log.csv}, Not Held-Out Benchmark)}
 The Hybrid DIS+CNN pilot checkpoint (\texttt{pilot\_2048/best.pt}, SHA-256 \texttt{70f403029f133747e329b4d38ad2971a08d1c747f587180bb996e511fde87577}, \texttt{2,253,795} params, \texttt{DIS=MEDIUM}, \texttt{base\_channels=32}, \texttt{depth=4}, \texttt{fb=True}, \texttt{gate=True}) trained for 3 epochs on 2,048 FlyingChairs train pairs (128 val pairs, indices \texttt{0..127}, Colab T4, peak VRAM \texttt{5864.2}\,MiB):
 \begin{itemize}[leftmargin=1.5em]
@@ -138,6 +157,15 @@ All \textbf{512} official held-out validation pairs (\texttt{02591}--\texttt{228
   \noindent\textbf{Status:} \texttt{PENDING}.%
 }
 
+\IfFileExists{../results/figures/flying_chairs_pareto.png}{%
+  \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.78\linewidth]{../results/figures/flying_chairs_pareto.png}
+    \caption{Accuracy vs.\ end-to-end throughput Pareto plot on held-out FlyingChairs \texttt{val512} ($n=512$, CPU only; note \texttt{farneback\_default} and \texttt{farneback\_tuned} labels sit near 8.3\,px).}
+    \label{fig:fc_pareto}
+  \end{figure}
+}{}
+
 \IfFileExists{../results/figures/qualitative/fc_val512_delta_hybrid_best_win_02591.png}{%
   \begin{figure}[h]
     \centering
@@ -147,8 +175,8 @@ All \textbf{512} official held-out validation pairs (\texttt{02591}--\texttt{228
   \end{figure}
 }{}
 
-\subsection{MPI-Sintel (Clean \& Final Passes — All 23 Official Sequences)}
-To avoid single-sequence bias from naive prefix truncation, both passes were evaluated on \textbf{23 deterministic pairs} (1 mid-sequence frame from every official Sintel sequence, native \texttt{436$\times$1024} resolution, CPU, \texttt{n\_warmup=3}). Both \texttt{hybrid\_pilot\_2048} and \texttt{RAFT C\_T\_V2} are strictly \textbf{zero-shot} on Sintel.
+\subsection{MPI-Sintel (Clean \& Final Passes --- 23 of 1,041 Pairs)}
+To avoid single-sequence bias from naive prefix truncation, both passes were evaluated on \textbf{23 deterministic pairs} (1 mid-sequence frame from every official Sintel sequence, \texttt{23/1,041} total pairs, native \texttt{436$\times$1024} resolution, CPU only, \texttt{n\_warmup=3}). Both \texttt{hybrid\_pilot\_2048} and \texttt{RAFT C\_T\_V2} are strictly \textbf{zero-shot} on Sintel.
 
 \paragraph{Clean Pass.}
 \texttt{hybrid\_pilot\_2048} achieves \texttt{5.972$\pm$12.712}\,px (Fl-all \texttt{14.84\%}), improving over \texttt{dis\_medium} (\texttt{6.226}\,px, $\Delta=-0.2533$\,px, $p=0.3765$), \texttt{dis\_fast} (\texttt{6.848}\,px, $\Delta=-0.8759$\,px, $p=6.387\times10^{-4}$), and \texttt{farneback\_tuned} (\texttt{13.093}\,px, $\Delta=-7.1208$\,px, $p=2.384\times10^{-7}$). \texttt{raft\_large\_zs} achieves \texttt{2.595$\pm$7.184}\,px (Fl-all \texttt{5.17\%}).
@@ -159,6 +187,15 @@ To avoid single-sequence bias from naive prefix truncation, both passes were eva
   \noindent\textbf{Status (Clean):} \texttt{PENDING}.%
 }
 
+\IfFileExists{../results/figures/sintel_clean_pareto.png}{%
+  \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.78\linewidth]{../results/figures/sintel_clean_pareto.png}
+    \caption{Accuracy vs.\ end-to-end throughput Pareto plot on MPI-Sintel Clean (23/1,041 pairs, zero-shot, CPU only).}
+    \label{fig:sintel_clean_pareto}
+  \end{figure}
+}{}
+
 \paragraph{Final Pass (Motion Blur, Defocus \& Atmospheric Effects).}
 \texttt{hybrid\_pilot\_2048} achieves \texttt{7.679$\pm$12.939}\,px (Fl-all \texttt{21.07\%}), improving over \texttt{dis\_medium} (\texttt{8.157}\,px, $\Delta=-0.4780$\,px, 95\% CI $[-1.0215,-0.0107]$, $p=0.06504$), \texttt{dis\_fast} (\texttt{8.319}\,px, $\Delta=-0.6404$\,px, $p=0.001118$), and \texttt{farneback\_tuned} (\texttt{14.161}\,px, $\Delta=-6.4826$\,px, $p=2.384\times10^{-7}$), reaching \texttt{-3.911}\,px improvement on the fast motion-blur \texttt{ambush\_2} scene. \texttt{raft\_large\_zs} achieves \texttt{5.368$\pm$10.396}\,px (Fl-all \texttt{11.49\%}).
 
@@ -167,6 +204,15 @@ To avoid single-sequence bias from naive prefix truncation, both passes were eva
 }{%
   \noindent\textbf{Status (Final):} \texttt{PENDING}.%
 }
+
+\IfFileExists{../results/figures/sintel_final_pareto.png}{%
+  \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.78\linewidth]{../results/figures/sintel_final_pareto.png}
+    \caption{Accuracy vs.\ end-to-end throughput Pareto plot on MPI-Sintel Final (23/1,041 pairs, zero-shot, CPU only).}
+    \label{fig:sintel_final_pareto}
+  \end{figure}
+}{}
 
 \IfFileExists{../results/figures/qualitative/sintel_final_delta_hybrid_best_win_ambush_2__frame_0011.png}{%
   \begin{figure}[h]
@@ -177,7 +223,7 @@ To avoid single-sequence bias from naive prefix truncation, both passes were eva
   \end{figure}
 }{}
 
-\subsection{KITTI Flow 2015 (Verified Real CPU Results — All 4 Required Families)}
+\subsection{KITTI Flow 2015 (Verified Real CPU Results --- All 4 Required Families)}
 Real benchmark runs were executed on official KITTI Flow 2015 (\texttt{Windows 11}, 8 logical CPU cores, \texttt{7.82\,GB} RAM, \texttt{torch 2.13.0+cpu}, \texttt{cv2 5.0.0}, seed \texttt{42}, native \texttt{375$\times$1242} resolution, \texttt{n\_warmup=5}). Both \texttt{hybrid\_pilot\_2048} and \texttt{RAFT C\_T\_V2} weights are strictly \textbf{zero-shot} on KITTI. Ordered sample-ID alignment across all 8 variants is SHA-256 verified (\texttt{016ce789...bf449}).
 
 \paragraph{Aligned Multi-Family Comparison ($n=25$, samples \texttt{000000}--\texttt{000024}).}
@@ -231,22 +277,41 @@ Across all 200 KITTI 2015 pairs on CPU, \texttt{dis\_medium} reduces AEPE by \te
 \noindent\textit{Pending:} \texttt{raft\_large\_ct} on FlyingChairs \texttt{val512}, full MPI-Sintel \texttt{1,041} pairs and \texttt{raft\_large\_indomain}, optional \texttt{PWC-Net} external weights, Colab T4 GPU latency/VRAM profiling, and full 40-epoch FlyingChairs training + \texttt{v0}--\texttt{v6} ablations.
 
 \subsection{Full Hybrid Training \& Ablation Study (\texttt{v0}--\texttt{v6})}
-\noindent\textbf{Status:} \texttt{PENDING} — full 40-epoch FlyingChairs training (\texttt{22,232}/\texttt{640}) and \texttt{v0}--\texttt{v6} ablations have not yet been executed on Colab T4.
+\noindent\textbf{Status:} \texttt{PENDING} --- full 40-epoch FlyingChairs training (\texttt{22,232}/\texttt{640}) and \texttt{v0}--\texttt{v6} ablations have not yet been executed on Colab T4.
 
 \section{Qualitative Analysis, Failure Cases \& Limitations}
 Accuracy-vs.-FPS Pareto plots, speed/occlusion/boundary regime breakdowns, flow colorwheel legends, side-by-side qualitative prediction grids, and diverging $\Delta\mathrm{EPE} = \mathrm{EPE}_{\mathrm{Hybrid}} - \mathrm{EPE}_{\mathrm{DIS}}$ maps have been generated automatically via \texttt{scripts/generate\_report\_assets.py} for FlyingChairs \texttt{val512}, MPI-Sintel Clean/Final, and KITTI Flow 2015, and regenerate automatically for any future Colab T4 runs.
 
-\paragraph{Key Limitations.}
-(1) Hybrid DIS+CNN incurs CPU DIS forward/backward prepass latency in end-to-end inference, which we report transparently alongside CNN-only core GPU time.
-(2) \texttt{pilot\_2048} saw only 2,048 FlyingChairs pairs for 3 epochs; full convergence on all 22,232 pairs and ablations remains pending.
-(3) Benchmarking PWC-Net requires externally supplied \texttt{network-default.pytorch} weights after verifying upstream license terms.
+\IfFileExists{../results/figures/colorwheel_legend.png}{%
+  \begin{figure}[h]
+    \centering
+    \includegraphics[width=0.38\linewidth]{../results/figures/colorwheel_legend.png}
+    \caption{HSV optical flow colorwheel legend used across all qualitative flow visualizations (hue = direction, saturation = normalized magnitude).}
+    \label{fig:colorwheel}
+  \end{figure}
+}{}
+
+\subsection{Limitations \& Scope Disclosures}
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{CPU-only benchmark inference (not GPU benchmarks):} All accuracy, latency, and FPS benchmark numbers in Sections 5.2--5.5 were measured on a Windows 11 8-core CPU (\texttt{7.82\,GB} RAM, \texttt{torch 2.13.0+cpu}). No CUDA inference FPS or inference VRAM profiling exists yet; only \texttt{pilot\_2048} \emph{training} ran on a Colab T4 GPU (\texttt{5864.2\,MiB} peak VRAM).
+  \item \textbf{Partial MPI-Sintel evaluation:} Both Clean and Final passes cover \texttt{23/1,041} official training pairs (1 deterministic mid-frame per sequence, zero-shot). Full \texttt{1,041}-pair evaluation and \texttt{raft\_large\_indomain} remain \texttt{PENDING}.
+  \item \textbf{Missing PWC-Net weights:} External \texttt{network-default.pytorch} weights are unavailable (\texttt{allow\_download: false}, \texttt{allow\_random\_init: false}); PWC-Net is honestly skipped across all datasets rather than run with random weights.
+  \item \textbf{Missing \texttt{raft\_large\_ct} on FlyingChairs \texttt{val512}:} \texttt{raft\_small\_ct} completed all 512 pairs (with two laptop sleep pauses on pairs 28--29; median E2E FPS \texttt{0.58} unaffected); \texttt{raft\_large\_ct} remains \texttt{PENDING}.
+  \item \textbf{No full 40-epoch training or \texttt{v0}--\texttt{v6} ablations:} \texttt{hybrid\_pilot\_2048} trained for only 3 epochs on 2,048 FlyingChairs pairs (val indices \texttt{0..127} excluded from \texttt{val512}). Full 40-epoch convergence on all 22,232 pairs and single-axis \texttt{v0}--\texttt{v6} ablations remain \texttt{PENDING}.
+  \item \textbf{Hybrid prepass latency \& zero-shot driving shift:} End-to-end Hybrid timing transparently includes the CPU DIS forward/backward prepass. Zero-shot transfer regresses $+1.4220$\,px vs.\ \texttt{dis\_medium} on large-motion KITTI 2015 driving scenes, pinpointing domain shift and limited pilot training as primary causes.
+\end{enumerate}
 
 \section{Reproducibility Instructions}
 \begin{verbatim}
-# 1. Open notebooks/02_colab_benchmark_suite.ipynb on a Colab T4 GPU runtime.
-# 2. Confirm active GPU (Runtime -> Disconnect & delete runtime -> T4 GPU -> Connect).
-# 3. Run Cell 1 only (verifies CUDA + pilot_2048/best.pt, resumes archives,
-#    runs benchmarks, generates CSV/MD/LaTeX/PNG assets + Drive export .zip).
+# 1. Regenerate Word report, Overleaf bundle, and presentation from verified CSVs:
+python scripts/build_word_report.py
+python scripts/build_overleaf_bundle.py --zip
+python scripts/build_presentation.py
+
+# 2. Optional future Colab T4 GPU runs:
+#    Open notebooks/02_colab_benchmark_suite.ipynb on a Colab T4 GPU runtime
+#    and run Cell 1 (verifies CUDA + pilot_2048/best.pt, resumes archives,
+#    runs GPU benchmarks, generates CSV/MD/LaTeX/PNG assets + Drive export .zip).
 \end{verbatim}
 
 \bibliographystyle{plain}

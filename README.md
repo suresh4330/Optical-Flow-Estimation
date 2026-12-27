@@ -193,8 +193,28 @@ Manual / granular suite commands:
 
 Generated assets: [results/tables/](results/tables/) (`csv`, `md`, `tex`), [results/figures/](results/figures/) (Pareto curves, regime breakdowns, colorwheel legend, and KITTI qualitative + ΔEPE grids under `results/figures/qualitative/`).
 
-### Reporting Verified Results
-After Colab Phase 6 runs finish, copy only lightweight summaries (`run_manifest.json`, `summary_metrics.json`, `report_assets/tables/*.{md,tex,csv}`, `report_assets/figures/*.png`) into `results/` and replace the remaining `PENDING` rows above directly from `*_summary.md` (with hardware specs, commit hash, and exact `zero-shot`/`in-domain` tags). Never commit datasets, `.env*` credentials, `.pt`/`.pth`/`.pytorch` checkpoints, caches, or raw arrays (enforced in `.gitignore`).
+### Final Submission Deliverables
+
+| Deliverable | Path | Status |
+| :--- | :--- | :--- |
+| **Overleaf-ready LaTeX package** | [report/overleaf/](report/overleaf/) (`main.tex`, `references.bib`, fixed `tables/*.tex`, `figures/`) | Ready (upload folder or run `scripts/build_overleaf_bundle.py --zip`) |
+| **LaTeX source (repo layout)** | [report/main.tex](report/main.tex) + [report/references.bib](report/references.bib) | Validated (pure ASCII, `0` citation/ref errors) |
+| **Word technical report** | [report/Optical_Flow_Benchmark_Report.docx](report/Optical_Flow_Benchmark_Report.docx) | Ready (CSV tables + paired stats + failure cases + figures) |
+| **Project presentation deck** | [report/Optical_Flow_Benchmark_Presentation.pptx](report/Optical_Flow_Benchmark_Presentation.pptx) | Ready (14 slides, 16:9 widescreen, CSV-driven + speaker notes) |
+| **Submission checklist** | [report/SUBMISSION_CHECKLIST.md](report/SUBMISSION_CHECKLIST.md) | Ready |
+| **Verified benchmark artifacts** | [results/tables/](results/tables/) & [results/figures/](results/figures/) | Verified **CPU** benchmarks (no fabricated metrics) |
+
+### Limitations & Scope Disclosures
+
+1. **CPU-only benchmark inference (NOT GPU FPS):** All reported benchmark throughput (`FPS`) and latency numbers across FlyingChairs `val512`, MPI-Sintel Clean/Final, and KITTI 2015 were measured on a **Windows 11 8-core CPU** (`torch 2.13.0+cpu`, `cv2 5.0.0`, `7.82 GB` RAM). No CUDA inference FPS or inference VRAM profiling exists yet; only the `pilot_2048` **training** run executed on a Google Colab T4 GPU (`5864.2 MiB` peak training VRAM).
+2. **Partial MPI-Sintel evaluation:** Both Clean and Final passes evaluate **23 / 1,041** official training pairs (1 deterministic mid-sequence frame from every one of the 23 official sequences, zero-shot). Full `1,041`-pair Sintel evaluation and `raft_large_indomain` remain `PENDING`.
+3. **Missing PWC-Net weights:** External `network-default.pytorch` weights are not supplied (`allow_download: false`, `allow_random_init: false`); PWC-Net is honestly skipped (`completed_with_skips`) rather than evaluated with random initialization.
+4. **Missing `raft_large_ct` on FlyingChairs `val512`:** `raft_small_ct` completed all `512/512` pairs (encountering 2 laptop sleep pauses on pairs 28–29; median E2E FPS `0.58` unaffected). `raft_large_ct` remains `PENDING`.
+5. **No full 40-epoch training or `v0`–`v6` ablations:** `hybrid_pilot_2048` was trained for only **3 epochs on 2,048 FlyingChairs pairs** (val indices `0..127` used for model selection and excluded from held-out `val512`). Full 40-epoch training on `22,232` pairs and the single-axis `v0`–`v6` ablation matrix remain `PENDING`.
+6. **Zero-shot driving domain shift:** `hybrid_pilot_2048` beats `dis_medium` on FlyingChairs `val512` (`−0.6928 px`, `p = 1.302e-64`), Sintel Clean (`−0.2533 px`, `p = 0.3765`), and Sintel Final (`−0.4780 px`, `p = 0.06504`), but regresses `+1.4220 px` vs. `dis_medium` on large-motion KITTI 2015 driving scenes (`p = 1.192e-07`).
+
+### Updating With Future Colab T4 GPU Runs
+If optional T4 GPU profiling, full 40-epoch training, or `v0`–`v6` ablations are executed later, copy only lightweight summaries (`run_manifest.json`, `summary_metrics.json`, `report_assets/tables/*.{md,tex,csv}`, `report_assets/figures/*.png`) into `results/`, then re-run `python scripts/build_word_report.py`, `python scripts/build_overleaf_bundle.py --zip`, and `python scripts/build_presentation.py` to refresh every submission artifact cleanly. Never commit datasets, `.env*` credentials, `.pt`/`.pth`/`.pytorch` checkpoints, caches, or raw arrays (enforced in `.gitignore`).
 
 ---
 

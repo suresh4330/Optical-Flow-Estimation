@@ -1,0 +1,24 @@
+% Run status: completed_with_skips
+% Evaluation note: Sequence-stratified MPI-Sintel Final evaluation: 23 pairs (1 deterministic mid-sequence frame from every one of the 23 official Sintel sequences) on Windows 11 8-core CPU (seed=42, n_warmup=3, native 436x1024 resolution). Both hybrid_pilot_2048 and RAFT C_T_V2 are zero-shot on Sintel. PWC-Net skipped (external weights unavailable; allow_download=false).
+% Skipped (not executed): pwc_net
+\begin{table}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lllcccccccc}
+\toprule
+Method & Device & Domain & Params & AEPE (px) & AAE (deg) & Fl-all (\%) & Acc$<$1px (\%) & Core FPS & E2E FPS & VRAM (MiB) \\
+\midrule
+farneback\_default & cpu & classical & 0 & 14.023 $\pm$ 20.958 & 35.22 $\pm$ 24.59 & 41.87 $\pm$ 35.60 & 46.3 $\pm$ 32.9 & 4.77 & 4.75 & -- \\
+farneback\_tuned & cpu & classical & 0 & 14.161 $\pm$ 20.895 & 36.55 $\pm$ 24.10 & 43.59 $\pm$ 35.82 & 43.9 $\pm$ 32.4 & 3.35 & 3.34 & -- \\
+dis\_ultrafast & cpu & classical & 0 & 8.863 $\pm$ 13.939 & 16.73 $\pm$ 11.90 & 25.75 $\pm$ 28.06 & 60.5 $\pm$ 29.1 & 133.45 & 123.81 & -- \\
+dis\_fast & cpu & classical & 0 & 8.319 $\pm$ 13.584 & 14.75 $\pm$ 10.77 & 23.45 $\pm$ 26.76 & 63.8 $\pm$ 29.4 & 64.83 & 62.74 & -- \\
+dis\_medium & cpu & classical & 0 & 8.157 $\pm$ 13.413 & 13.60 $\pm$ 11.45 & 21.54 $\pm$ 25.60 & 68.7 $\pm$ 28.9 & 17.33 & 17.16 & -- \\
+raft\_small\_zs & cpu & zero-shot & 0.99M & 5.823 $\pm$ 11.638 & 8.79 $\pm$ 8.51 & 14.48 $\pm$ 18.02 & 75.3 $\pm$ 24.0 & 0.25 & 0.25 & -- \\
+raft\_large\_zs & cpu & zero-shot & 5.26M & 5.368 $\pm$ 10.396 & 7.07 $\pm$ 9.21 & 11.49 $\pm$ 16.58 & 80.7 $\pm$ 21.3 & 0.05 & 0.05 & -- \\
+hybrid\_pilot\_2048 & cpu & zero-shot & 2.25M & 7.679 $\pm$ 12.939 & 13.00 $\pm$ 10.57 & 21.07 $\pm$ 25.37 & 68.7 $\pm$ 28.9 & 0.28 & 0.28 & -- \\
+\bottomrule
+\end{tabular}
+}
+\caption{MPI-Sintel Final pass (23/1,041 pairs, 1 mid-frame per official sequence, zero-shot, CPU only).}
+\label{tab:sintel_final}
+\end{table}
